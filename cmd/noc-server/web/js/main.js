@@ -732,7 +732,7 @@ function renderPayload(data) {
     var pair = null;
     if (key.indexOf('immich') !== -1) pair = ['/icons/immich-dark.png', '/icons/immich-light.png'];
     else if (key.indexOf('paperless') !== -1 || key.indexOf('document') !== -1) pair = ['/icons/documents-dark.svg', '/icons/documents-light.svg'];
-    else if (key.indexOf('library') !== -1 || key.indexOf('bibliothek') !== -1) pair = ['/icons/library-dark.svg', '/icons/library-light.png'];
+    else if (key.indexOf('library') !== -1 || key.indexOf('bibliothek') !== -1) pair = ['/icons/library-dark.png', '/icons/library-light.png'];
     else if (key.indexOf('authelia') !== -1) pair = ['/icons/authelia-dark.png', '/icons/authelia-light.png'];
     else if (key.indexOf('home') !== -1 && (key.indexOf('assistant') !== -1 || key.indexOf('haos') !== -1)) pair = ['/icons/homeassistant-dark.png', '/icons/homeassistant-light.png'];
     if (!pair) return '';
