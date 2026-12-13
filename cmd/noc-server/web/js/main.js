@@ -63,6 +63,10 @@ function applyTheme(theme, persist) {
   state.theme = theme === 'day' ? 'day' : 'night';
   document.body.classList.toggle('is-day', state.theme === 'day');
   document.body.classList.toggle('is-night', state.theme === 'night');
+  var fav = document.getElementById('app-favicon');
+  if (fav) {
+    fav.setAttribute('href', state.theme === 'day' ? '/favicon-light.svg' : '/favicon-dark.svg');
+  }
   document.querySelectorAll('[data-theme]').forEach(function (b) {
     b.setAttribute('aria-pressed', String(b.getAttribute('data-theme') === state.theme));
   });
@@ -723,6 +727,21 @@ function renderPayload(data) {
     });
   }
 
+  function serviceIconMarkup(svc) {
+    var key = ((svc.id || '') + ' ' + (svc.name || '')).toLowerCase();
+    var pair = null;
+    if (key.indexOf('immich') !== -1) pair = ['/icons/immich-dark.png', '/icons/immich-light.png'];
+    else if (key.indexOf('paperless') !== -1 || key.indexOf('document') !== -1) pair = ['/icons/documents-dark.svg', '/icons/documents-light.svg'];
+    else if (key.indexOf('library') !== -1 || key.indexOf('bibliothek') !== -1) pair = ['/icons/library-dark.svg', '/icons/library-light.png'];
+    else if (key.indexOf('authelia') !== -1) pair = ['/icons/authelia-dark.png', '/icons/authelia-light.png'];
+    else if (key.indexOf('home') !== -1 && (key.indexOf('assistant') !== -1 || key.indexOf('haos') !== -1)) pair = ['/icons/homeassistant-dark.png', '/icons/homeassistant-light.png'];
+    if (!pair) return '';
+    return (
+      '<img class="svc-icon svc-icon--dark" src="' + pair[0] + '" alt="" width="20" height="20" />' +
+      '<img class="svc-icon svc-icon--light" src="' + pair[1] + '" alt="" width="20" height="20" />'
+    );
+  }
+
   // Zeile 2: Kritische Dienste (Reine binäre Statusmatrix — nicht anklickbar)
   var matrixEl = document.getElementById('services-matrix');
   if (matrixEl && Array.isArray(data.critical_services) && data.critical_services.length > 0) {
@@ -734,7 +753,7 @@ function renderPayload(data) {
       return (
         '<article class="svc-tile' + offCls + '">' +
           '<div class="svc-head">' +
-            '<h3 class="svc-name">' + esc(svc.name) + '</h3>' +
+            '<span class="svc-title-wrap">' + serviceIconMarkup(svc) + '<h3 class="svc-name">' + esc(svc.name) + '</h3></span>' +
             '<span class="svc-badge"><span class="svc-led"></span>' + badgeText + '</span>' +
           '</div>' +
           '<div class="svc-foot">' +
