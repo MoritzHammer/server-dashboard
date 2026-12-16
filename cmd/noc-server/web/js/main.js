@@ -727,14 +727,38 @@ function renderPayload(data) {
     });
   }
 
+  // Icon-Zuordnung: Schlüsselwörter (Teilstring, Kleinschreibung) -> Dateinamen ohne -dark/-light.
+  // Bei neuen Diensten hier einen Eintrag ergänzen; Dateien liegen unter icons/<name>-<dark|light>.svg|png.
+  var SERVICE_ICON_RULES = [
+    [['immich'], 'immich', 'png'],
+    [['paperless', 'document'], 'documents', 'svg'],
+    [['library', 'bibliothek'], 'library', 'svg'],
+    [['authelia'], 'authelia', 'png'],
+    [['home assistant', 'homeassistant', 'haos'], 'homeassistant', 'png'],
+    [['portainer'], 'portainer', 'svg'],
+    [['proxmox'], 'proxmox', 'svg'],
+    [['nginx', 'proxy manager', 'npm'], 'npm', 'svg'],
+    [['forgejo', 'gitea'], 'forgejo', 'svg'],
+    [['wud', "what's up"], 'wud', 'svg'],
+    [['ntfy'], 'ntfy', 'svg'],
+    [['vaultwarden'], 'vaultwarden', 'svg'],
+    [['uptime kuma', 'uptime-kuma', 'kuma'], 'uptime-kuma', 'svg'],
+    [['filebrowser'], 'filebrowser', 'svg'],
+    [['info-webseite', 'infowebseite'], 'info', 'svg']
+  ];
+
   function serviceIconMarkup(svc) {
     var key = ((svc.id || '') + ' ' + (svc.name || '')).toLowerCase();
     var pair = null;
-    if (key.indexOf('immich') !== -1) pair = ['/icons/immich-dark.png', '/icons/immich-light.png'];
-    else if (key.indexOf('paperless') !== -1 || key.indexOf('document') !== -1) pair = ['/icons/documents-dark.svg', '/icons/documents-light.svg'];
-    else if (key.indexOf('library') !== -1 || key.indexOf('bibliothek') !== -1) pair = ['/icons/library-dark.png', '/icons/library-light.png'];
-    else if (key.indexOf('authelia') !== -1) pair = ['/icons/authelia-dark.png', '/icons/authelia-light.png'];
-    else if (key.indexOf('home') !== -1 && (key.indexOf('assistant') !== -1 || key.indexOf('haos') !== -1)) pair = ['/icons/homeassistant-dark.png', '/icons/homeassistant-light.png'];
+    for (var i = 0; i < SERVICE_ICON_RULES.length && !pair; i++) {
+      var rule = SERVICE_ICON_RULES[i];
+      for (var k = 0; k < rule[0].length; k++) {
+        if (key.indexOf(rule[0][k]) !== -1) {
+          pair = ['/icons/' + rule[1] + '-dark.' + rule[2], '/icons/' + rule[1] + '-light.' + rule[2]];
+          break;
+        }
+      }
+    }
     if (!pair) return '';
     return (
       '<img class="svc-icon svc-icon--dark" src="' + pair[0] + '" alt="" width="20" height="20" />' +
