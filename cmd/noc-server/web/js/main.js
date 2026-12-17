@@ -732,7 +732,7 @@ function renderPayload(data) {
   var SERVICE_ICON_RULES = [
     [['immich'], 'immich', 'png'],
     [['paperless', 'document'], 'documents', 'svg'],
-    [['library', 'bibliothek'], 'library', 'svg'],
+    [['library', 'bibliothek'], 'library', 'png'],
     [['authelia'], 'authelia', 'png'],
     [['home assistant', 'homeassistant', 'haos'], 'homeassistant', 'png'],
     [['portainer'], 'portainer', 'svg'],
