@@ -1,4 +1,7 @@
-// ─── UTILITIES ───
+// Server-Dashboard: Router, Darstellung, Live-Daten.
+// Designsprache: MoritzHammer/library DESIGN.md. Deutsch, Du-Form, keine Gedankenstriche.
+
+// ─── HILFEN ───
 function esc(str) {
   return String(str == null ? '' : str)
     .replace(/&/g, '&amp;')
@@ -6,382 +9,383 @@ function esc(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 }
+function $(sel, root) { return (root || document).querySelector(sel); }
+function $$(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
 
-// ─── GLOBAL STATE ───
+// Ältere Server-Versionen schicken Großbuchstaben und Mittelpunkt-Ketten: hier glätten.
+function tidy(s) {
+  var t = String(s == null ? '' : s).replace(/\s·\s/g, ', ');
+  if (/[A-ZÄÖÜ]{5,}/.test(t) && t === t.toUpperCase() && /[A-ZÄÖÜ]/.test(t)) {
+    t = t.charAt(0) + t.slice(1).toLowerCase();
+  }
+  return t;
+}
+// Dezimalpunkt in Messwerten („18.4 Mbit/s“) als deutsches Komma, ohne IP-Adressen anzufassen.
+function deNum(s) { return String(s == null ? '' : s).replace(/(^|[^\d.])(\d+)\.(\d+)(?![\d.])/g, '$1$2,$3'); }
+function fmt1(v) { return (Number(v) || 0).toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 }); }
+function fmt2(v) { return (Number(v) || 0).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function timeNow() {
+  return new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+}
+// Schreibt nur, wenn sich der Inhalt geändert hat: offene Zeilen und Fokus bleiben bei Live-Updates erhalten.
+function setHTML(el, html) {
+  if (!el) return;
+  if (el.__html !== html) { el.innerHTML = html; el.__html = html; }
+}
+function setText(el, txt) {
+  if (el && el.textContent !== String(txt)) el.textContent = String(txt);
+}
+
+// ─── ZUSTAND ───
 var state = {
-  simMode: 'live',          // 'live' | 'warn' | 'crit'
-  layoutMode: 'desktop',    // 'tablet' | 'desktop'
-  theme: 'night',           // 'day' | 'night'
-  activeTab: 'noc',         // 'noc' | 'kuma-beszel' | 'wud' | 'telemetry'
-  containerFilter: 'all',   // 'all' | 'unhealthy' | 'restarts'
-  embedSourceMode: 'proxy', // 'proxy' | 'direct'
+  simMode: 'live',
+  view: 'uebersicht',
+  containerFilter: 'all',
+  embedMode: 'proxy',
   embedsMounted: false,
   liveConnected: false,
+  everConnected: false,
+  failNotified: false,
   pollEverySec: 5,
-  countdown: 5,
-  expandedCards: new Set(),
+  openFolds: new Set(),
   lastPayload: null,
   beszelDirectURL: 'http://192.168.178.90:8099',
-  beszelFrameURL:  '/beszel',
-  kumaDirectURL:   'http://192.168.178.90:3001/status/overview',
-  kumaFrameURL:    '/status/overview',
-  proxyAvailable:  false,
+  beszelFrameURL: '/beszel',
+  kumaDirectURL: 'http://192.168.178.90:3001/status/overview',
+  kumaFrameURL: '/status/overview',
+  proxyAvailable: false,
   activeBeszelSrc: '',
-  activeKumaSrc:   ''
+  activeKumaSrc: '',
+  wakeLock: null
 };
 
-// ─── 1. CLOCK & SYNC COUNTDOWN ───
-(function () {
-  var clockEl = document.getElementById('noc-clock');
-  var pulseEl = document.getElementById('noc-refresh-label');
+// ─── TOASTS (EIN SATZ, ENDET MIT PUNKT) ───
+function toast(msg, kind) {
+  var stack = $('#toast-stack');
+  if (!stack) return;
+  var el = document.createElement('div');
+  el.className = 'toast' + (kind ? ' toast--' + kind : '');
+  el.textContent = msg;
+  stack.appendChild(el);
+  setTimeout(function () { el.remove(); }, 4200);
+}
 
-  function tick() {
-    var now = new Date();
-    if (clockEl) {
-      clockEl.textContent = now.toLocaleTimeString('de-DE', {
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-        hour12: false
-      });
+// ─── GERÄTE-EINSTELLUNGEN (localStorage, gleiche Regeln wie boot.js) ───
+var PREFS_KEY = 'noc_ui_prefs';
+function readPrefs() {
+  var p = { v: 2, theme: 'system', view: 'standard', embed: 'proxy' };
+  try {
+    var raw = JSON.parse(localStorage.getItem(PREFS_KEY) || 'null');
+    if (raw && raw.v === 2) {
+      if (raw.theme === 'day' || raw.theme === 'night') p.theme = raw.theme;
+      if (raw.view === 'kiosk') p.view = 'kiosk';
+      if (raw.embed === 'direct') p.embed = 'direct';
     }
-    if (state.simMode === 'live') {
-      state.countdown = state.countdown <= 1 ? state.pollEverySec : state.countdown - 1;
-      if (pulseEl) {
-        pulseEl.textContent = (state.liveConnected ? 'LIVE ' : 'DEMO ') + state.countdown + 'S';
-      }
-    } else if (pulseEl) {
-      pulseEl.textContent = 'TEST';
-    }
+  } catch (e) {}
+  return p;
+}
+function writePrefs(patch) {
+  var p = readPrefs();
+  Object.keys(patch).forEach(function (k) { p[k] = patch[k]; });
+  try { localStorage.setItem(PREFS_KEY, JSON.stringify(p)); } catch (e) {}
+  updatePrefSummary();
+}
+
+var darkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+var THEME_LABEL = { system: 'System', day: 'Tag', night: 'Nacht' };
+
+function applyTheme(pref) {
+  var root = document.documentElement;
+  if (pref !== 'day' && pref !== 'night') pref = 'system';
+  var resolved = pref === 'system' ? (darkQuery && darkQuery.matches ? 'night' : 'day') : pref;
+  root.setAttribute('data-theme-pref', pref);
+  root.setAttribute('data-theme', resolved);
+  $$('[data-theme-btn]').forEach(function (b) {
+    b.setAttribute('aria-pressed', String(b.getAttribute('data-theme-btn') === pref));
+  });
+  // Browserleiste: bei „System“ entscheidet das Gerät, sonst die gewählte Fläche.
+  var mL = $('#meta-theme-light'), mD = $('#meta-theme-dark');
+  var forced = resolved === 'night' ? '#101113' : '#F5F2EC';
+  if (mL) mL.setAttribute('content', pref === 'system' ? '#F5F2EC' : forced);
+  if (mD) mD.setAttribute('content', pref === 'system' ? '#101113' : forced);
+}
+if (darkQuery) {
+  var onSchemeChange = function () { if (readPrefs().theme === 'system') applyTheme('system'); };
+  if (darkQuery.addEventListener) darkQuery.addEventListener('change', onSchemeChange);
+  else if (darkQuery.addListener) darkQuery.addListener(onSchemeChange);
+}
+
+function applyView(view) {
+  view = view === 'kiosk' ? 'kiosk' : 'standard';
+  document.documentElement.setAttribute('data-view', view);
+  $$('[data-view-btn]').forEach(function (b) {
+    b.setAttribute('aria-pressed', String(b.getAttribute('data-view-btn') === view));
+  });
+  if (view === 'kiosk') requestWakeLock(); else releaseWakeLock();
+}
+
+function applyEmbedMode(mode) {
+  state.embedMode = mode === 'direct' ? 'direct' : 'proxy';
+  $$('[data-embed-mode]').forEach(function (b) {
+    b.setAttribute('aria-pressed', String(b.getAttribute('data-embed-mode') === state.embedMode));
+  });
+}
+
+function updatePrefSummary() {
+  var p = readPrefs();
+  var txt = THEME_LABEL[p.theme] + (p.view === 'kiosk' ? ', Kiosk' : '');
+  $$('[data-pref-summary]').forEach(function (el) { setText(el, txt); });
+}
+
+// ─── BILDSCHIRM WACH HALTEN (NUR KIOSK) ───
+function requestWakeLock() {
+  if (!('wakeLock' in navigator) || state.wakeLock || document.hidden) return;
+  navigator.wakeLock.request('screen').then(function (lock) {
+    state.wakeLock = lock;
+    lock.addEventListener('release', function () { state.wakeLock = null; });
+  }).catch(function () {});
+}
+function releaseWakeLock() {
+  if (state.wakeLock) { state.wakeLock.release().catch(function () {}); state.wakeLock = null; }
+}
+document.addEventListener('visibilitychange', function () {
+  if (!document.hidden && document.documentElement.getAttribute('data-view') === 'kiosk') requestWakeLock();
+});
+
+// ─── VOLLBILD ───
+function syncFullscreenButtons() {
+  var on = Boolean(document.fullscreenElement);
+  $$('[data-action="fullscreen"]').forEach(function (b) { b.setAttribute('aria-pressed', String(on)); });
+  $$('[data-fullscreen-label]').forEach(function (l) { setText(l, on ? 'Vollbild beenden' : 'Vollbild starten'); });
+}
+document.addEventListener('fullscreenchange', syncFullscreenButtons);
+function toggleFullscreen() {
+  var de = document.documentElement;
+  if (!de.requestFullscreen) { toast('Dieser Browser kann kein Vollbild.', 'error'); return; }
+  if (!document.fullscreenElement) {
+    de.requestFullscreen().then(requestWakeLock).catch(function () { toast('Vollbild wurde vom Browser abgelehnt.', 'error'); });
+  } else if (document.exitFullscreen) {
+    document.exitFullscreen().catch(function () {});
   }
+}
+
+// ─── ROUTER (HASH-ADRESSEN, DESIGN.md 9.3) ───
+var VIEWS = {
+  '': { id: 'uebersicht', title: 'Übersicht' },
+  'dienste': { id: 'dienste', title: 'Dienste' },
+  'updates': { id: 'updates', title: 'Updates' },
+  'verlauf': { id: 'verlauf', title: 'Verlauf' },
+  'monitoring': { id: 'monitoring', title: 'Monitoring' },
+  'mehr': { id: 'mehr', title: 'Mehr' },
+  'einstellungen': { id: 'einstellungen', title: 'Einstellungen' }
+};
+// Unterseiten von „Mehr“: auf dem Handy bleibt „Mehr“ markiert.
+var MOBILE_PARENT = { monitoring: 'mehr', einstellungen: 'mehr' };
+
+function parseHash() {
+  var h = (location.hash || '').replace(/^#\/?/, '');
+  var q = '';
+  var qi = h.indexOf('?');
+  if (qi !== -1) { q = h.slice(qi + 1); h = h.slice(0, qi); }
+  var params = {};
+  q.split('&').forEach(function (pair) {
+    if (!pair) return;
+    var kv = pair.split('=');
+    params[decodeURIComponent(kv[0])] = decodeURIComponent(kv[1] || '');
+  });
+  return { path: h.replace(/\/$/, ''), params: params };
+}
+
+function route(isInitial) {
+  var r = parseHash();
+  var def = VIEWS[r.path];
+  if (!def) {
+    // Alte Reiter-Namen und Unbekanntes führen zur nächsthöheren Ebene.
+    var legacy = { 'noc': '', 'wud': 'updates', 'telemetry': 'verlauf', 'kuma-beszel': 'monitoring' };
+    location.replace('#/' + (legacy[r.path] != null ? legacy[r.path] : ''));
+    return;
+  }
+  var changed = state.view !== def.id;
+  state.view = def.id;
+  $$('.view').forEach(function (v) { v.hidden = v.getAttribute('data-view') !== def.id; });
+
+  var mobileCurrent = MOBILE_PARENT[def.id] || def.id;
+  $$('[data-nav]').forEach(function (a) {
+    var target = a.getAttribute('data-nav');
+    var isMobileItem = a.classList.contains('mbn-item');
+    var current = isMobileItem ? target === mobileCurrent : target === def.id;
+    if (current) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
+  document.title = 'Server: ' + def.title;
+
+  if (def.id === 'verlauf' && r.params.filter) setContainerFilter(r.params.filter);
+  if (def.id === 'monitoring') ensureEmbedFramesLoaded(false);
+
+  var anchor = r.params.sec ? document.getElementById('sec-' + r.params.sec) : null;
+  if (anchor) {
+    anchor.scrollIntoView({ block: 'start' });
+  } else if (changed && !isInitial) {
+    window.scrollTo(0, 0);
+  }
+  if (!isInitial && changed) {
+    var main = $('#main');
+    if (main) main.focus({ preventScroll: true });
+  }
+}
+window.addEventListener('hashchange', function () { route(false); });
+
+// ─── UHR ───
+(function () {
+  var clockEl = $('#hdr-clock');
+  function tick() { setText(clockEl, timeNow()); }
   tick();
   setInterval(tick, 1000);
 })();
 
-// ─── 2. TAG / NACHT, TABLET / DESKTOP & 4-TAB SWITCHER ───
-function applyTheme(theme, persist) {
-  state.theme = theme === 'day' ? 'day' : 'night';
-  document.body.classList.toggle('is-day', state.theme === 'day');
-  document.body.classList.toggle('is-night', state.theme === 'night');
-  var fav = document.getElementById('app-favicon');
-  if (fav) {
-    fav.setAttribute('href', state.theme === 'day' ? '/favicon-light.svg' : '/favicon-dark.svg');
-  }
-  document.querySelectorAll('[data-theme]').forEach(function (b) {
-    b.setAttribute('aria-pressed', String(b.getAttribute('data-theme') === state.theme));
-  });
-  if (persist) {
-    try { localStorage.setItem('noc_theme', state.theme); } catch (e) {}
-  }
-}
+// ─── KLICKS (EIN DELEGIERTER HANDLER) ───
+document.addEventListener('click', function (e) {
+  var t = e.target;
+  if (!t || !t.closest) return;
 
-function applyLayout(mode, persist) {
-  state.layoutMode = mode === 'tablet' ? 'tablet' : 'desktop';
-  document.body.classList.toggle('mode-tablet', state.layoutMode === 'tablet');
-  document.body.classList.toggle('mode-desktop', state.layoutMode === 'desktop');
-  document.querySelectorAll('[data-layout]').forEach(function (b) {
-    b.setAttribute('aria-pressed', String(b.getAttribute('data-layout') === state.layoutMode));
-  });
-  if (persist) {
-    try { localStorage.setItem('noc_layout', state.layoutMode); } catch (e) {}
-  }
-  syncExpandedBodyClass();
-}
+  var b = t.closest('[data-theme-btn]');
+  if (b) { var pref = b.getAttribute('data-theme-btn'); applyTheme(pref); writePrefs({ theme: pref }); return; }
 
-function computeDesiredEmbedURLs() {
-  var useProxy = state.embedSourceMode === 'proxy' && state.liveConnected && state.proxyAvailable;
+  b = t.closest('[data-view-btn]');
+  if (b) { var v = b.getAttribute('data-view-btn'); applyView(v); writePrefs({ view: v }); return; }
+
+  b = t.closest('[data-embed-mode]');
+  if (b) {
+    applyEmbedMode(b.getAttribute('data-embed-mode'));
+    writePrefs({ embed: state.embedMode });
+    ensureEmbedFramesLoaded(true);
+    toast(state.embedMode === 'proxy' ? 'Fenster laden jetzt über den Proxy.' : 'Fenster laden jetzt direkt.', 'ok');
+    return;
+  }
+
+  b = t.closest('[data-embed-layout]');
+  if (b) {
+    var l = b.getAttribute('data-embed-layout');
+    $$('[data-embed-layout]').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+    var g = $('#embed-grid');
+    if (g) g.setAttribute('data-layout', l);
+    return;
+  }
+
+  b = t.closest('[data-cfilter]');
+  if (b) { setContainerFilter(b.getAttribute('data-cfilter')); return; }
+
+  b = t.closest('[data-sim]');
+  if (b) { setSimMode(b.getAttribute('data-sim')); return; }
+
+  b = t.closest('[data-action]');
+  if (b) {
+    var act = b.getAttribute('data-action');
+    if (act === 'fullscreen') toggleFullscreen();
+    if (act === 'retry') { state.failNotified = false; fetchLive(true); }
+    if (act === 'live') setSimMode('live');
+    return;
+  }
+
+  if (t.closest('#reload-beszel')) {
+    var frB = $('#iframe-beszel');
+    if (frB) { state.activeBeszelSrc = computeEmbedURLs().beszel; frB.src = state.activeBeszelSrc; }
+    return;
+  }
+  if (t.closest('#reload-kuma')) {
+    var frK = $('#iframe-kuma');
+    if (frK) { state.activeKumaSrc = computeEmbedURLs().kuma; frK.src = state.activeKumaSrc; }
+  }
+});
+
+// Offene Einklappungen über Live-Updates hinweg merken.
+document.addEventListener('toggle', function (e) {
+  var d = e.target;
+  if (!d || !d.getAttribute) return;
+  var id = d.getAttribute('data-fold-id');
+  if (!id) return;
+  if (d.open) state.openFolds.add(id); else state.openFolds.delete(id);
+}, true);
+function openAttr(id) { return state.openFolds.has(id) ? ' open' : ''; }
+
+// ─── MONITORING: EINGEBETTETE FENSTER ───
+function computeEmbedURLs() {
+  var useProxy = state.embedMode === 'proxy' && state.liveConnected && state.proxyAvailable;
   return {
     useProxy: useProxy,
     beszel: useProxy ? state.beszelFrameURL : state.beszelDirectURL,
-    kuma:   useProxy ? state.kumaFrameURL   : state.kumaDirectURL
+    kuma: useProxy ? state.kumaFrameURL : state.kumaDirectURL
   };
 }
 
 function ensureEmbedFramesLoaded(forceReload) {
-  var desired = computeDesiredEmbedURLs();
-  var frB = document.getElementById('iframe-beszel');
-  var frK = document.getElementById('iframe-kuma');
-  var hB  = document.getElementById('hint-beszel');
-  var hK  = document.getElementById('hint-kuma');
+  var d = computeEmbedURLs();
+  setText($('#hint-beszel'), d.useProxy
+    ? 'Lädt über diesen Server (' + state.beszelFrameURL + '), damit der Browser das Fenster nicht blockiert.'
+    : 'Lädt direkt von ' + state.beszelDirectURL + '. Bleibt das Fenster leer, stell unter Einstellungen auf Proxy um.');
+  setText($('#hint-kuma'), d.useProxy
+    ? 'Lädt über diesen Server (' + state.kumaFrameURL + '), damit der Browser das Fenster nicht blockiert.'
+    : 'Lädt direkt von ' + state.kumaDirectURL + '. Bleibt das Fenster leer, stell unter Einstellungen auf Proxy um.');
 
-  if (hB) {
-    hB.innerHTML = desired.useProxy
-      ? ('Same-Origin-Proxy aktiv (<code>' + esc(state.beszelFrameURL) + '</code> → <code>' + esc(state.beszelDirectURL) + '</code>) — entfernt <code>X-Frame-Options</code> automatisch.')
-      : ('Direktmodus aktiv (<code>' + esc(state.beszelDirectURL) + '</code>). Falls der Browser blockt, nutze <strong>Proxy</strong> oder setze <code>CSP</code> im Beszel-Container.');
-  }
-  if (hK) {
-    hK.innerHTML = desired.useProxy
-      ? ('Same-Origin-Proxy aktiv (<code>' + esc(state.kumaFrameURL) + '</code> → <code>' + esc(state.kumaDirectURL) + '</code>) — entfernt <code>X-Frame-Options</code> automatisch.')
-      : ('Direktmodus aktiv (<code>' + esc(state.kumaDirectURL) + '</code>). Falls der Browser blockt, nutze <strong>Proxy</strong> oder setze <code>UPTIME_KUMA_DISABLE_FRAME_SAMEORIGIN=true</code>.');
-  }
-
-  if (state.activeTab !== 'kuma-beszel' && !state.embedsMounted) {
-    return;
-  }
+  if (state.view !== 'monitoring' && !state.embedsMounted) return;
   state.embedsMounted = true;
-
-  if (frB && (forceReload || state.activeBeszelSrc !== desired.beszel)) {
-    state.activeBeszelSrc = desired.beszel;
-    frB.src = desired.beszel;
-  }
-  if (frK && (forceReload || state.activeKumaSrc !== desired.kuma)) {
-    state.activeKumaSrc = desired.kuma;
-    frK.src = desired.kuma;
-  }
+  var frB = $('#iframe-beszel'), frK = $('#iframe-kuma');
+  if (frB && (forceReload || state.activeBeszelSrc !== d.beszel)) { state.activeBeszelSrc = d.beszel; frB.src = d.beszel; }
+  if (frK && (forceReload || state.activeKumaSrc !== d.kuma)) { state.activeKumaSrc = d.kuma; frK.src = d.kuma; }
 }
 
-function applyTab(tab) {
-  state.activeTab = tab;
-  ['noc', 'kuma-beszel', 'wud', 'telemetry'].forEach(function (t) {
-    document.body.classList.toggle('tab-' + t, t === tab);
-  });
-  document.querySelectorAll('[data-tab]').forEach(function (b) {
-    b.setAttribute('aria-pressed', String(b.getAttribute('data-tab') === tab));
-  });
-  try { window.scrollTo(0, 0); } catch (e) {}
-  syncExpandedBodyClass();
-  if (tab === 'kuma-beszel') {
-    ensureEmbedFramesLoaded(false);
-  }
-}
-
-function setContainerFilter(filter) {
-  state.containerFilter = filter || 'all';
-  document.querySelectorAll('[data-cfilter]').forEach(function (b) {
-    b.setAttribute('aria-pressed', String(b.getAttribute('data-cfilter') === state.containerFilter));
-  });
-  if (state.lastPayload) {
-    renderContainerExplorer(state.lastPayload.containers);
-  }
-}
-
-function syncExpandedBodyClass() {
-  var anyOpenOnNoc = false;
-  if (state.activeTab === 'noc') {
-    document.querySelectorAll('#pane-noc .is-expandable.is-open').forEach(function () {
-      anyOpenOnNoc = true;
-    });
-  }
-  document.body.classList.toggle('has-expanded', anyOpenOnNoc);
-}
-
-function initUIState() {
-  var savedTheme = null;
-  var savedLayout = null;
-  var savedEmbedMode = null;
-  try {
-    savedTheme = localStorage.getItem('noc_theme');
-    savedLayout = localStorage.getItem('noc_layout');
-    savedEmbedMode = localStorage.getItem('noc_embed_mode');
-  } catch (e) {}
-
-  applyTheme(savedTheme === 'day' ? 'day' : 'night', false);
-
-  if (savedLayout === 'tablet' || savedLayout === 'desktop') {
-    applyLayout(savedLayout, false);
-  } else {
-    var isCoarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-    applyLayout(window.innerWidth >= 900 && !isCoarse ? 'desktop' : 'tablet', false);
-  }
-
-  if (savedEmbedMode === 'direct' || savedEmbedMode === 'proxy') {
-    state.embedSourceMode = savedEmbedMode;
-    document.querySelectorAll('[data-embed-mode]').forEach(function (b) {
-      b.setAttribute('aria-pressed', String(b.getAttribute('data-embed-mode') === savedEmbedMode));
-    });
-  }
-}
-
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', initUIState);
-} else {
-  initUIState();
-}
-
-// ─── 3. UNIFIED DOCUMENT-LEVEL CLICK DELEGATION (ALL BUTTONS & EXPANDABLE CARDS) ───
-document.addEventListener('click', function (e) {
-  var target = e.target;
-  if (!target || !target.closest) return;
-
-  var themeBtn = target.closest('[data-theme]');
-  if (themeBtn) {
-    applyTheme(themeBtn.getAttribute('data-theme'), true);
-    return;
-  }
-
-  var layoutBtn = target.closest('[data-layout]');
-  if (layoutBtn) {
-    applyLayout(layoutBtn.getAttribute('data-layout'), true);
-    return;
-  }
-
-  var tabBtn = target.closest('[data-tab]');
-  if (tabBtn) {
-    applyTab(tabBtn.getAttribute('data-tab'));
-    return;
-  }
-
-  var embedLayoutBtn = target.closest('[data-embed-layout]');
-  if (embedLayoutBtn) {
-    var l = embedLayoutBtn.getAttribute('data-embed-layout');
-    document.querySelectorAll('[data-embed-layout]').forEach(function (b) {
-      b.setAttribute('aria-pressed', String(b === embedLayoutBtn));
-    });
-    var embedGrid = document.getElementById('embed-grid');
-    if (embedGrid) embedGrid.className = 'embed-grid layout-' + l;
-    return;
-  }
-
-  var embedModeBtn = target.closest('[data-embed-mode]');
-  if (embedModeBtn) {
-    state.embedSourceMode = embedModeBtn.getAttribute('data-embed-mode') === 'direct' ? 'direct' : 'proxy';
-    try { localStorage.setItem('noc_embed_mode', state.embedSourceMode); } catch (err) {}
-    document.querySelectorAll('[data-embed-mode]').forEach(function (b) {
-      b.setAttribute('aria-pressed', String(b.getAttribute('data-embed-mode') === state.embedSourceMode));
-    });
-    ensureEmbedFramesLoaded(true);
-    return;
-  }
-
-  if (target.closest('#reload-beszel')) {
-    var frB = document.getElementById('iframe-beszel');
-    var desB = computeDesiredEmbedURLs();
-    if (frB) {
-      state.activeBeszelSrc = desB.beszel;
-      frB.src = desB.beszel;
-    }
-    return;
-  }
-
-  if (target.closest('#reload-kuma')) {
-    var frK = document.getElementById('iframe-kuma');
-    var desK = computeDesiredEmbedURLs();
-    if (frK) {
-      state.activeKumaSrc = desK.kuma;
-      frK.src = desK.kuma;
-    }
-    return;
-  }
-
-  var cfilterBtn = target.closest('[data-cfilter]');
-  if (cfilterBtn) {
-    setContainerFilter(cfilterBtn.getAttribute('data-cfilter'));
-    return;
-  }
-
-  var simBtn = target.closest('[data-sim]');
-  if (simBtn && typeof window.__nocHandleSimClick === 'function') {
-    window.__nocHandleSimClick(simBtn);
-    return;
-  }
-
-  if (target.closest('#btn-kiosk-fs')) {
-    var fsBtn = document.getElementById('btn-kiosk-fs');
-    if (!document.fullscreenElement) {
-      if (document.documentElement.requestFullscreen) {
-        document.documentElement.requestFullscreen().catch(function () {});
+// ─── SYMBOLE DER DIENSTE ───
+// Schlüsselwörter (Teilstring, klein) -> Dateiname ohne -dark/-light.svg unter icons/.
+// Quellen: Landingpage (site/icons) und homarr-labs/dashboard-icons. Keine selbst gezeichneten Symbole.
+var SERVICE_ICON_RULES = [
+  [['immich', 'fotos'], 'immich'],
+  [['paperless', 'dokumente', 'document'], 'documents'],
+  [['library', 'bibliothek'], 'library'],
+  [['habits'], 'habits'],
+  [['startseite', 'landingpage', 'landing page'], 'startseite'],
+  [['authelia'], 'authelia'],
+  [['home assistant', 'homeassistant', 'haos'], 'homeassistant'],
+  [['portainer'], 'portainer'],
+  [['proxmox'], 'proxmox'],
+  [['nginx', 'proxy manager', 'npm'], 'npm'],
+  [['forgejo', 'gitea'], 'forgejo'],
+  [['wud', "what's up"], 'wud'],
+  [['ntfy'], 'ntfy'],
+  [['vaultwarden', 'bitwarden', 'passw'], 'vaultwarden'],
+  [['uptime kuma', 'uptime-kuma', 'kuma'], 'uptime-kuma'],
+  [['beszel'], 'beszel'],
+  [['dozzle'], 'dozzle'],
+  [['filebrowser'], 'filebrowser'],
+  [['router', 'ubiquiti', 'unifi'], 'router'],
+  [['server-dashboard', 'dashboard'], 'dashboard'],
+  [['info-webseite', 'infowebseite', 'website', 'info.moritzhammer'], 'info']
+];
+function serviceIcon(svc) {
+  var key = ((svc.id || '') + ' ' + (svc.name || '') + ' ' + (svc.category || '')).toLowerCase();
+  for (var i = 0; i < SERVICE_ICON_RULES.length; i++) {
+    var rule = SERVICE_ICON_RULES[i];
+    for (var k = 0; k < rule[0].length; k++) {
+      if (key.indexOf(rule[0][k]) !== -1) {
+        return '<img class="svc-icon on-night" src="/icons/' + rule[1] + '-dark.svg" alt="" width="28" height="28" loading="lazy" />' +
+               '<img class="svc-icon on-day" src="/icons/' + rule[1] + '-light.svg" alt="" width="28" height="28" loading="lazy" />';
       }
-      if (fsBtn) fsBtn.setAttribute('aria-pressed', 'true');
-    } else {
-      if (document.exitFullscreen) {
-        document.exitFullscreen().catch(function () {});
-      }
-      if (fsBtn) fsBtn.setAttribute('aria-pressed', 'false');
     }
-    return;
   }
+  // Ohne bekanntes Dienst-Icon: leerer Platzhalter, damit die Zeilen bündig bleiben.
+  return '<span class="svc-icon-slot" aria-hidden="true"></span>';
+}
 
-  // Expandable Info Cards (ignore links/buttons inside drawers)
-  if (target.closest('a, button')) return;
-  var card = target.closest('.is-expandable');
-  if (!card) return;
-  var id = card.getAttribute('data-card-id');
-  if (!id) return;
+function emptyState(title, text) {
+  return '<li class="empty-state"><span class="empty-shapes" aria-hidden="true"><span class="s-circle"></span><span class="s-square"></span><span class="s-tri"></span></span>' +
+    '<strong>' + esc(title) + '</strong>' + (text ? '<span class="hint">' + text + '</span>' : '') + '</li>';
+}
+function detailItems(lines) {
+  return (lines || []).filter(Boolean).map(function (l) { return '<li>' + esc(tidy(l)) + '</li>'; }).join('');
+}
 
-  var isOpen = card.classList.toggle('is-open');
-  if (isOpen) {
-    state.expandedCards.add(id);
-  } else {
-    state.expandedCards.delete(id);
-  }
-  syncExpandedBodyClass();
-});
+var LEVEL_TEXT = { ok: 'Alles in Ordnung', warn: 'Bitte prüfen', crit: 'Eingriff nötig', sync: 'Verbinde …' };
+var STATUS_TAG = { ok: 'Normal', warn: 'Erhöht', crit: 'Kritisch' };
 
-// ─── 4. 3-CIRCLE CMY PERIODIC ORBIT + DRAGGABLE MAGENTA SPHERE ───
-(function () {
-  var svg = document.querySelector('[data-spin] svg');
-  if (svg && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    var ease = 'cubic-bezier(0.65, 0, 0.35, 1)';
-    function spinMarks() {
-      if (document.hidden) return;
-      var cY = svg.querySelector('.c-yellow');
-      var cC = svg.querySelector('.c-cyan');
-      var cM = svg.querySelector('.c-magenta');
-      if (!cY || !cC || !cM) return;
-      cY.animate([
-        { transform: 'translate3d(0, 0, 0)', easing: ease },
-        { transform: 'translate3d(-25px, 43px, 0)', offset: 0.35, easing: ease },
-        { transform: 'translate3d(25px, 43px, 0)', offset: 0.7, easing: ease },
-        { transform: 'translate3d(0, 0, 0)' }
-      ], { duration: 1600 });
-      cC.animate([
-        { transform: 'translate3d(0, 0, 0)', easing: ease },
-        { transform: 'translate3d(50px, 0px, 0)', offset: 0.35, easing: ease },
-        { transform: 'translate3d(25px, -43px, 0)', offset: 0.7, easing: ease },
-        { transform: 'translate3d(0, 0, 0)' }
-      ], { duration: 1600 });
-      cM.animate([
-        { transform: 'translate3d(0, 0, 0)', easing: ease },
-        { transform: 'translate3d(-25px, -43px, 0)', offset: 0.35, easing: ease },
-        { transform: 'translate3d(-50px, 0px, 0)', offset: 0.7, easing: ease },
-        { transform: 'translate3d(0, 0, 0)' }
-      ], { duration: 1600 });
-    }
-    setInterval(spinMarks, 15000);
-  }
-
-  var mag = document.getElementById('sphere-magenta');
-  if (!mag) return;
-  var dragging = false, startX = 0, startY = 0, curX = 0, curY = 0, toggled = false;
-
-  mag.addEventListener('pointerdown', function (e) {
-    dragging = true;
-    toggled = false;
-    startX = e.clientX - curX;
-    startY = e.clientY - curY;
-    mag.setPointerCapture(e.pointerId);
-    mag.style.transition = 'none';
-  });
-
-  mag.addEventListener('pointermove', function (e) {
-    if (!dragging) return;
-    curX = Math.max(-70, Math.min(50, e.clientX - startX));
-    curY = Math.max(-55, Math.min(45, e.clientY - startY));
-    mag.style.transform = 'translate3d(' + curX + 'px, ' + curY + 'px, 0)';
-    if (!toggled && Math.hypot(curX + 22, curY + 14) < 16) {
-      toggled = true;
-      applyTheme(state.theme === 'night' ? 'day' : 'night', true);
-    }
-  });
-
-  window.addEventListener('pointerup', function () {
-    if (!dragging) return;
-    dragging = false;
-    curX = 0; curY = 0;
-    mag.style.transition = 'transform 0.45s cubic-bezier(0.22, 1, 0.36, 1)';
-    mag.style.transform = 'translate3d(0, 0, 0)';
-  });
-})();
-
-// ─── 5. SCREEN WAKE LOCK ───
-(function () {
-  async function requestWakeLock() {
-    try { if ('wakeLock' in navigator) await navigator.wakeLock.request('screen'); } catch (e) {}
-  }
-  requestWakeLock();
-})();
-
-// ─── 6. LIVE TELEMETRY CHARTS, CONTAINER EXPLORER & SSL INSPECTOR ───
+// ─── VERLAUF: DIAGRAMME ───
 function buildPoints(arr, w, h, maxVal, padY) {
   if (!arr || arr.length < 2) return '0,' + (h - padY) + ' ' + w + ',' + (h - padY);
   var n = arr.length;
@@ -393,224 +397,203 @@ function buildPoints(arr, w, h, maxVal, padY) {
     return x + ',' + y;
   }).join(' ');
 }
-
 function formatMbps(mbps) {
-  if (mbps < 0.01) return (mbps * 1000).toFixed(1) + ' Kbit/s';
-  if (mbps < 1) return Math.round(mbps * 1000) + ' Kbit/s';
-  if (mbps >= 100) return Math.round(mbps) + ' Mbit/s';
-  return mbps.toFixed(1) + ' Mbit/s';
+  if (mbps < 1) return Math.round(mbps * 1000).toLocaleString('de-DE') + ' Kbit/s';
+  if (mbps >= 100) return Math.round(mbps).toLocaleString('de-DE') + ' Mbit/s';
+  return fmt1(mbps) + ' Mbit/s';
 }
 
 function renderLiveCharts(data) {
-  if (!data || !data.infrastructure) return;
   var inf = data.infrastructure;
-  var cpuG = (inf.gauges || []).find(function (g) { return g.id === 'cpu'; });
-  var ramG = (inf.gauges || []).find(function (g) { return g.id === 'ram'; });
-
-  var cpuValEl = document.getElementById('chart-cpu-val');
-  var ramValEl = document.getElementById('chart-ram-val');
-  var netValEl = document.getElementById('chart-net-val');
-  var netTotEl = document.getElementById('chart-net-totals');
-  var netPeakEl = document.getElementById('chart-net-peak');
-  var metaEl   = document.getElementById('tele-host-meta');
-
-  if (metaEl && data.hostname) {
-    metaEl.textContent = 'Host ' + data.hostname + ' · Uptime ' + (data.uptime_human || 'aktiv') + ' · Live 2s-Sampling';
-  }
-  if (cpuValEl && cpuG) cpuValEl.textContent = cpuG.value.toFixed(1) + ' %';
-  if (ramValEl && ramG) ramValEl.textContent = ramG.value.toFixed(1) + ' %';
+  if (!inf) return;
+  var gauges = inf.gauges || [];
+  var cpuG = gauges.filter(function (g) { return g.id === 'cpu'; })[0];
+  var ramG = gauges.filter(function (g) { return g.id === 'ram'; })[0];
+  if (data.hostname) setText($('#tele-host-meta'), 'Host ' + data.hostname + ', letzte 2 Minuten');
+  if (cpuG) setText($('#chart-cpu-val'), fmt1(cpuG.value) + ' %');
+  if (ramG) setText($('#chart-ram-val'), fmt1(ramG.value) + ' %');
 
   var cpuPts = buildPoints(inf.cpu_history || [0, 0], 360, 110, 100, 6);
   var ramPts = buildPoints(inf.ram_history || [0, 0], 360, 110, 100, 6);
+  var el;
+  if ((el = $('#chart-cpu-line'))) el.setAttribute('points', cpuPts);
+  if ((el = $('#chart-cpu-area'))) el.setAttribute('points', '0,110 ' + cpuPts + ' 360,110');
+  if ((el = $('#chart-ram-line'))) el.setAttribute('points', ramPts);
+  if ((el = $('#chart-ram-area'))) el.setAttribute('points', '0,110 ' + ramPts + ' 360,110');
 
-  var cpuLine = document.getElementById('chart-cpu-line');
-  var cpuArea = document.getElementById('chart-cpu-area');
-  var ramLine = document.getElementById('chart-ram-line');
-  var ramArea = document.getElementById('chart-ram-area');
-  if (cpuLine) cpuLine.setAttribute('points', cpuPts);
-  if (cpuArea) cpuArea.setAttribute('points', '0,110 ' + cpuPts + ' 360,110');
-  if (ramLine) ramLine.setAttribute('points', ramPts);
-  if (ramArea) ramArea.setAttribute('points', '0,110 ' + ramPts + ' 360,110');
-
-  if (inf.network) {
-    var net = inf.network;
-    if (netValEl) netValEl.textContent = '↓ ' + net.inbound_str + ' · ↑ ' + net.outbound_str;
-    if (netTotEl) netTotEl.textContent = 'NIC ' + (net.interface || 'eth0') + ' · RX ' + (net.rx_total_gb || 0).toFixed(2) + ' GB · TX ' + (net.tx_total_gb || 0).toFixed(2) + ' GB';
-    var allNet = (net.in_history || []).concat(net.out_history || []);
-    var rawPeak = allNet.reduce(function (m, x) { return Math.max(m, x); }, 0);
-    var chartCap = Math.max(rawPeak * 1.2, 0.01);
-    if (netPeakEl) netPeakEl.textContent = 'Peak: ' + formatMbps(rawPeak);
-    var nIn = document.getElementById('chart-net-in');
-    var nOut = document.getElementById('chart-net-out');
-    if (nIn) nIn.setAttribute('points', buildPoints(net.in_history || [0, 0], 360, 110, chartCap, 6));
-    if (nOut) nOut.setAttribute('points', buildPoints(net.out_history || [0, 0], 360, 110, chartCap, 6));
+  var net = inf.network;
+  if (net) {
+    setText($('#chart-net-val'), deNum(net.inbound_str) + ' / ' + deNum(net.outbound_str));
+    var all = (net.in_history || []).concat(net.out_history || []);
+    var peak = all.reduce(function (m, x) { return Math.max(m, x); }, 0);
+    var cap = Math.max(peak * 1.2, 0.01);
+    setText($('#chart-net-peak'), 'Spitze ' + formatMbps(peak));
+    if ((el = $('#chart-net-in'))) el.setAttribute('points', buildPoints(net.in_history || [0, 0], 360, 110, cap, 6));
+    if ((el = $('#chart-net-out'))) el.setAttribute('points', buildPoints(net.out_history || [0, 0], 360, 110, cap, 6));
   }
 }
 
+var HEALTH = {
+  healthy: ['Gesund', 'ok'], running: ['Läuft', 'ok'], unhealthy: ['Nicht gesund', 'crit'],
+  stopped: ['Gestoppt', 'crit'], exited: ['Gestoppt', 'crit'], starting: ['Startet', 'warn']
+};
+
+function setContainerFilter(filter) {
+  state.containerFilter = ['all', 'unhealthy', 'restarts'].indexOf(filter) !== -1 ? filter : 'all';
+  $$('[data-cfilter]').forEach(function (b) {
+    b.setAttribute('aria-pressed', String(b.getAttribute('data-cfilter') === state.containerFilter));
+  });
+  if (state.lastPayload) renderContainerExplorer(state.lastPayload.containers);
+}
+
 function renderContainerExplorer(containers) {
-  var grid = document.getElementById('container-explorer-grid');
-  if (!grid) return;
+  var list = $('#container-explorer-grid');
+  if (!list) return;
   if (!Array.isArray(containers) || containers.length === 0) {
-    grid.innerHTML = '<div class="wud-empty-card is-warn">Keine Docker-Container über /var/run/docker.sock gefunden (im Live-Docker-Stack automatisch befüllt).</div>';
+    setHTML(list, emptyState('Keine Container gefunden.', 'Der Server braucht Lesezugriff auf <code>/var/run/docker.sock</code>.'));
     return;
   }
   var filtered = containers.filter(function (c) {
-    if (state.containerFilter === 'unhealthy') return c.health === 'unhealthy';
+    if (state.containerFilter === 'unhealthy') return c.health !== 'healthy' && c.health !== 'running';
     if (state.containerFilter === 'restarts') return c.restarts > 0;
     return true;
   });
   if (filtered.length === 0) {
-    grid.innerHTML = '<div class="wud-empty-card">✓ Keine Container in dieser Filterkategorie.</div>';
+    setHTML(list, emptyState(state.containerFilter === 'unhealthy' ? 'Alle Container sind gesund.' : 'Kein Container wurde neu gestartet.', ''));
     return;
   }
-  grid.innerHTML = filtered.map(function (c) {
-    var cid = 'ce-' + c.name;
-    var openCls = state.expandedCards.has(cid) ? ' is-open' : '';
-    var portsStr = (c.ports && c.ports.length) ? c.ports.join(', ') : 'intern (kein Host-Port)';
-    return (
-      '<article class="ce-card health-' + esc(c.health) + ' is-expandable' + openCls + '" data-card-id="' + esc(cid) + '">' +
-        '<div class="ce-head">' +
-          '<span class="ce-name">' + esc(c.name) + '</span>' +
-          '<div class="card-head-right">' +
-            '<span class="ce-pill">' + esc(c.health) + '</span>' +
-            '<span class="chevron">▾</span>' +
-          '</div>' +
-        '</div>' +
-        '<div class="ce-sub">' +
-          '<span>Stack: ' + esc(c.stack) + '</span>' +
-          '<span>Restarts: ' + esc(c.restarts) + '</span>' +
-        '</div>' +
-        '<div class="card-drawer">' +
-          '<div class="drawer-line"><span>Image</span><code>' + esc(c.image) + '</code></div>' +
-          '<div class="drawer-line"><span>Status</span><span>' + esc(c.status_text) + '</span></div>' +
-          '<div class="drawer-line"><span>Ports</span><code>' + esc(portsStr) + '</code></div>' +
-          (c.oom_killed ? '<div class="drawer-line"><span>OOMKilled</span><strong>JA (Speicherlimit überschritten!)</strong></div>' : '') +
-        '</div>' +
-      '</article>'
-    );
-  }).join('');
+  setHTML(list, filtered.map(function (c) {
+    var id = 'ce-' + c.name;
+    var h = HEALTH[c.health] || [tidy(c.health || 'Unbekannt'), 'info'];
+    var ports = (c.ports && c.ports.length) ? c.ports.join(', ') : 'Nur intern';
+    return '<li class="row-item"><details class="xrow" data-fold-id="' + esc(id) + '"' + openAttr(id) + '>' +
+      '<summary><span class="xrow-main"><span class="xrow-name">' + esc(c.name) + '</span>' +
+      '<span class="xrow-sub">Stack ' + esc(c.stack || 'ohne') + ', ' + esc(c.restarts) + (c.restarts === 1 ? ' Neustart' : ' Neustarts') + '</span></span>' +
+      '<span class="xrow-end"><span class="badge badge--' + h[1] + '">' + esc(h[0]) + '</span></span></summary>' +
+      '<div class="xrow-body"><ul class="detail-list">' +
+        '<li class="detail-row"><span>Image</span><code>' + esc(c.image) + '</code></li>' +
+        '<li class="detail-row"><span>Status</span><span>' + esc(c.status_text) + '</span></li>' +
+        '<li class="detail-row"><span>Ports</span><code>' + esc(ports) + '</code></li>' +
+        (c.oom_killed ? '<li class="detail-row"><span>Speicher</span><strong>Wegen Speicherlimit beendet</strong></li>' : '') +
+      '</ul></div></details></li>';
+  }).join(''));
 }
 
 function renderSSLInspector(certs) {
-  var grid = document.getElementById('ssl-inspector-grid');
-  if (!grid) return;
+  var list = $('#ssl-inspector-grid');
+  if (!list) return;
   if (!Array.isArray(certs) || certs.length === 0) {
-    grid.innerHTML = '<div class="wud-empty-card is-warn">Keine SSL-Domains konfiguriert (ENV <code>SSL_DOMAINS</code>).</div>';
+    setHTML(list, emptyState('Keine Domains eingetragen.', 'Trag sie in Portainer als <code>SSL_DOMAINS</code> ein.'));
     return;
   }
-  grid.innerHTML = certs.map(function (c) {
-    var cid = 'ssl-' + c.domain;
-    var openCls = state.expandedCards.has(cid) ? ' is-open' : '';
-    var cls = !c.valid || c.days_left < 7 ? ' is-crit' : (c.days_left <= 21 ? ' is-warn' : '');
-    var badge = !c.valid ? 'FEHLER' : (c.days_left + ' TAGE');
-    return (
-      '<article class="ssl-card' + cls + ' is-expandable' + openCls + '" data-card-id="' + esc(cid) + '">' +
-        '<div class="ce-head">' +
-          '<span class="ce-name">' + esc(c.domain) + '</span>' +
-          '<div class="card-head-right">' +
-            '<span class="ce-pill">' + esc(badge) + '</span>' +
-            '<span class="chevron">▾</span>' +
-          '</div>' +
-        '</div>' +
-        '<div class="ce-sub">' +
-          '<span>' + esc(c.valid ? ('Gültig bis ' + c.not_after) : (c.error || 'TLS-Fehler')) + '</span>' +
-          '<span>Port 443</span>' +
-        '</div>' +
-        '<div class="card-drawer">' +
-          '<div class="drawer-line"><span>Aussteller</span><span>' + esc(c.issuer || 'n/a') + '</span></div>' +
-          '<div class="drawer-line"><span>Ablaufdatum</span><span>' + esc(c.not_after || 'n/a') + '</span></div>' +
-          '<div class="drawer-actions"><a class="win-btn" href="https://' + esc(c.domain) + '" target="_blank" rel="noopener">HTTPS öffnen ↗</a></div>' +
-        '</div>' +
-      '</article>'
-    );
-  }).join('');
+  setHTML(list, certs.map(function (c) {
+    var id = 'ssl-' + c.domain;
+    var lvl = !c.valid || c.days_left < 7 ? 'crit' : (c.days_left <= 21 ? 'warn' : 'ok');
+    var badge = !c.valid ? 'Fehler' : (c.days_left + ' Tage');
+    return '<li class="row-item"><details class="xrow" data-fold-id="' + esc(id) + '"' + openAttr(id) + '>' +
+      '<summary><span class="xrow-main"><span class="xrow-name">' + esc(c.domain) + '</span>' +
+      '<span class="xrow-sub">' + esc(c.valid ? ('Gültig bis ' + c.not_after) : (c.error || 'TLS-Fehler')) + '</span></span>' +
+      '<span class="xrow-end"><span class="badge badge--' + lvl + '">' + esc(badge) + '</span></span></summary>' +
+      '<div class="xrow-body"><ul class="detail-list">' +
+        '<li class="detail-row"><span>Aussteller</span><span>' + esc(c.issuer || 'unbekannt') + '</span></li>' +
+        '<li class="detail-row"><span>Ablauf</span><span>' + esc(c.not_after || 'unbekannt') + '</span></li>' +
+        '<li><a class="text-link" href="https://' + esc(c.domain) + '" target="_blank" rel="noopener">Seite öffnen <span aria-hidden="true">↗</span></a></li>' +
+      '</ul></div></details></li>';
+  }).join(''));
 }
 
-// ─── 7. MAIN LIVE PAYLOAD RENDERER ───
+// ─── UPDATES (WHAT'S UP DOCKER) ───
 function renderWUD(wud) {
   if (!wud) return;
-  var wudStatCard = document.getElementById('cnt-wud');
-  var wudStatNum  = document.getElementById('cnt-wud-num');
-  var wudStatSub  = document.getElementById('cnt-wud-sub');
-  var wudDrawer   = document.querySelector('[data-drawer-for="cnt-wud"]');
-  var wudTabBtn   = document.getElementById('tab-btn-wud');
-  var wudGridEl   = document.getElementById('wud-updates-grid');
-  var wudSumEl    = document.getElementById('wud-status-summary');
-  var openWudEl   = document.getElementById('open-wud');
+  var count = wud.available ? (wud.updates_available || 0) : 0;
+  $$('[data-updates-count]').forEach(function (el) { el.hidden = count === 0; setText(el, count); });
+  $$('[data-updates-dot]').forEach(function (el) { el.hidden = count === 0; });
+  var tab = $('.nav-tab[data-nav="updates"]');
+  if (tab) tab.setAttribute('aria-label', count ? 'Updates, ' + count + ' verfügbar' : 'Updates');
 
-  if (openWudEl) {
-    if (wud.url) { openWudEl.href = wud.url; openWudEl.hidden = false; }
-    else { openWudEl.hidden = true; }
-  }
+  var openWud = $('#open-wud');
+  if (openWud) { if (wud.url) { openWud.href = wud.url; openWud.hidden = false; } else { openWud.hidden = true; } }
 
-  if (wudStatCard && wudStatNum && wudStatSub) {
-    var open = state.expandedCards.has('cnt-wud') ? ' is-open' : '';
-    if (!wud.available) {
-      wudStatCard.className = 'cnt-stat is-expandable' + open;
-      wudStatNum.textContent = '–';
-      wudStatSub.textContent = wud.error || 'WUD_URL setzen';
-    } else if (wud.updates_available > 0) {
-      wudStatCard.className = 'cnt-stat is-expandable status-warn' + open;
-      wudStatNum.textContent = String(wud.updates_available);
-      wudStatSub.textContent = 'von ' + wud.total_watched + ' Containern';
-    } else {
-      wudStatCard.className = 'cnt-stat is-expandable' + open;
-      wudStatNum.textContent = '0';
-      wudStatSub.textContent = wud.total_watched + ' aktuell';
-    }
+  var card = $('#cnt-wud');
+  if (card) {
+    card.setAttribute('data-status', !wud.available ? 'none' : (count > 0 ? 'warn' : 'ok'));
+    setText($('.mini-kpi-num', card), wud.available ? count : '–');
+    setText($('#cnt-wud-sub'), !wud.available ? 'Nicht verbunden' : (count > 0 ? 'von ' + wud.total_watched + ' Containern' : 'Alle aktuell'));
   }
 
-  if (wudDrawer) {
-    if (!wud.available) {
-      wudDrawer.innerHTML = '<div class="drawer-line"><span>Status</span><span>' + esc(wud.error || 'WUD nicht verbunden') + '</span></div>';
-    } else if (wud.updates && wud.updates.length > 0) {
-      wudDrawer.innerHTML = wud.updates.slice(0, 4).map(function (u) {
-        return '<div class="drawer-line"><span>' + esc(u.container) + '</span><span>' + esc(u.current_tag) + ' → ' + esc(u.new_tag) + '</span></div>';
-      }).join('') + '<div class="drawer-actions"><button type="button" class="win-btn" onclick="applyTab(\'wud\')">Alle im WUD-Reiter öffnen →</button></div>';
-    } else {
-      wudDrawer.innerHTML = '<div class="drawer-line"><span>Status</span><span>Alle ' + esc(wud.total_watched) + ' Container aktuell</span></div>';
-    }
-  }
+  setText($('#wud-status-summary'), wud.available
+    ? (count === 1 ? '1 Update' : count + ' Updates') + ' für ' + wud.total_watched + ' Container'
+    : 'What\'s Up Docker nicht verbunden');
 
-  if (wudTabBtn) {
-    wudTabBtn.textContent = (wud.available && wud.updates_available > 0) ? ('WUD (' + wud.updates_available + ')') : 'WUD';
+  var list = $('#wud-updates-grid');
+  if (!list) return;
+  if (!wud.available) {
+    setHTML(list, '<li class="alert-box" role="alert"><strong>What\'s Up Docker ist nicht erreichbar.</strong>' +
+      '<span>Ursache: ' + esc(tidy(wud.error || 'kein Port gefunden')) + '. Setz in Portainer <code>WUD_URL=http://192.168.178.90:&lt;Port&gt;</code>.</span></li>');
+  } else if (!wud.updates || wud.updates.length === 0) {
+    setHTML(list, emptyState('Alles aktuell.', 'Alle ' + esc(wud.total_watched) + ' überwachten Container laufen auf dem neuesten Image.'));
+  } else {
+    setHTML(list, wud.updates.map(function (u) {
+      var diff = (u.semver_diff || '').toLowerCase();
+      var diffBadge = diff === 'major' ? '<span class="badge badge--crit">Major</span>'
+        : diff === 'minor' ? '<span class="badge badge--warn">Minor</span>'
+        : diff === 'patch' ? '<span class="badge badge--info">Patch</span>'
+        : '<span class="badge badge--update">Update</span>';
+      return '<li class="upd-row' + (diff === 'major' ? ' is-major' : '') + '">' +
+        '<div class="upd-top"><span class="upd-name">' + esc(u.container) + '</span>' +
+        '<span class="upd-badges">' + (u.caution_db ? '<span class="badge badge--update" title="Datenbank-App: vor dem Update sichern">Vorher sichern</span>' : '') + diffBadge + '</span></div>' +
+        '<span class="upd-image">' + esc(u.image) + '</span>' +
+        '<div class="upd-versions"><span class="upd-old">' + esc(u.current_tag) + '</span><span aria-hidden="true">→</span><span class="sr-only">auf</span>' +
+        '<span class="upd-new">' + esc(u.new_tag) + '</span>' +
+        (u.release_link ? '<a class="text-link" href="' + esc(u.release_link) + '" target="_blank" rel="noopener">Versionshinweise <span aria-hidden="true">↗</span></a>' : '') +
+        '</div></li>';
+    }).join(''));
   }
-  if (wudSumEl) {
-    wudSumEl.textContent = wud.available
-      ? (wud.updates_available + ' Update(s) verfügbar · ' + wud.total_watched + ' überwachte Container')
-      : (wud.error || 'WUD nicht verbunden (ENV WUD_URL setzen)');
-  }
+}
 
-  if (wudGridEl) {
-    if (!wud.available) {
-      wudGridEl.innerHTML = '<div class="wud-empty-card is-warn">WUD API aktuell nicht erreichbar (' + esc(wud.error || 'kein WUD-Port erkannt') + '). Setze in Portainer <code>WUD_URL=http://192.168.178.90:&lt;PORT&gt;</code>.</div>';
-    } else if (!wud.updates || wud.updates.length === 0) {
-      wudGridEl.innerHTML = '<div class="wud-empty-card">✓ Alle ' + esc(wud.total_watched) + ' überwachten Container laufen auf dem neuesten Image-Stand.</div>';
-    } else {
-      wudGridEl.innerHTML = wud.updates.map(function (u) {
-        var isMaj = u.semver_diff === 'major';
-        var diffLabel = u.semver_diff ? u.semver_diff.toUpperCase() : 'UPDATE';
-        return (
-          '<article class="wud-card' + (isMaj ? ' is-major' : '') + '">' +
-            '<div class="wud-card-top">' +
-              '<span class="wud-name">' + esc(u.container) + '</span>' +
-              '<div class="wud-badges">' +
-                (u.caution_db ? '<span class="wud-db-pill" title="Datenbank-App: Vor Update Snapshot/Backup prüfen!">DB-Backup</span>' : '') +
-                '<span class="wud-diff-pill">' + esc(diffLabel) + '</span>' +
-              '</div>' +
-            '</div>' +
-            '<div class="wud-image">' + esc(u.image) + '</div>' +
-            '<div class="wud-version-row">' +
-              '<span class="wud-ver-old">' + esc(u.current_tag) + '</span>' +
-              '<span>→</span>' +
-              '<span class="wud-ver-new">' + esc(u.new_tag) + '</span>' +
-              (u.release_link ? ('<a class="win-btn" href="' + esc(u.release_link) + '" target="_blank" rel="noopener">Notes ↗</a>') : '') +
-            '</div>' +
-          '</article>'
-        );
-      }).join('');
-    }
-  }
+// ─── DIENSTE: STARTER-LISTE ───
+function renderServiceLinks(data) {
+  var host = data.host_ip || '192.168.178.90';
+  var embeds = data.embeds || {};
+  var items = (data.critical_services || []).map(function (s) {
+    return { name: s.name, category: s.category, url: s.target, online: s.online, latency: s.latency, id: s.id, monitored: true };
+  });
+  var extras = [
+    { name: 'Beszel', category: 'Host-Metriken', url: embeds.beszel_url || ('http://' + host + ':8099') },
+    { name: 'Dozzle', category: 'Container-Logs', url: embeds.dozzle_url || ('http://' + host + ':8888') },
+    { name: 'Filebrowser', category: 'Dateien im Browser', url: 'http://' + host + ':8082' }
+  ];
+  if (embeds.wud_url) extras.push({ name: 'What\'s Up Docker', category: 'Image-Updates', url: embeds.wud_url, id: 'wud' });
+  extras.forEach(function (x) {
+    var dup = items.some(function (i) { return i.name.toLowerCase() === x.name.toLowerCase(); });
+    if (!dup) items.push(x);
+  });
+
+  setText($('#svc-count'), items.length + ' Dienste');
+  setHTML($('#service-links'), items.map(function (s) {
+    var port = '';
+    try { var u = new URL(s.url); port = u.port ? ':' + u.port : u.host; } catch (e) { port = s.url || ''; }
+    var status = s.monitored
+      ? '<span class="svc-state-line"><span class="status-dot" data-up="' + (s.online ? 'true' : 'false') + '" aria-hidden="true"></span>' + (s.online ? 'Online' : 'Offline') + '</span>'
+      : '';
+    return '<li><a class="link-row" href="' + esc(s.url) + '" target="_blank" rel="noopener" title="' + esc(s.name) + ' in neuem Tab öffnen">' +
+      serviceIcon(s) +
+      '<span class="link-text"><span class="link-name">' + esc(s.name) + '</span><span class="link-sub">' + esc(tidy(s.category)) + ', ' + esc(port) + '</span></span>' +
+      '<span class="link-end">' + status + '<span class="link-arrow" aria-hidden="true">↗</span></span></a></li>';
+  }).join(''));
+
+  // Werkzeuge auf „Mehr“
+  var tools = [
+    { name: 'Beszel', url: embeds.beszel_url || ('http://' + host + ':8099') },
+    { name: 'Uptime Kuma', url: embeds.kuma_url || ('http://' + host + ':3001/status/overview') },
+    { name: 'Dozzle', url: embeds.dozzle_url || ('http://' + host + ':8888') }
+  ];
+  if (embeds.wud_url) tools.push({ name: 'What\'s Up Docker', url: embeds.wud_url, id: 'wud' });
+  setHTML($('#more-tool-links'), tools.map(function (t) {
+    return '<li><a class="more-row" href="' + esc(t.url) + '" target="_blank" rel="noopener">' +
+      '<span class="more-ico" aria-hidden="true">' + serviceIcon(t) + '</span>' +
+      '<span class="more-name">' + esc(t.name) + '</span><span class="more-count" aria-hidden="true">↗</span></a></li>';
+  }).join(''));
 }
 
 function renderEmbeds(embeds, beszel, kuma) {
@@ -618,316 +601,175 @@ function renderEmbeds(embeds, beszel, kuma) {
     state.proxyAvailable = Boolean(embeds.proxy_enabled);
     if (embeds.beszel_url) {
       state.beszelDirectURL = embeds.beszel_url;
-      var lblB = document.getElementById('url-label-beszel');
-      var opnB = document.getElementById('open-beszel');
-      if (lblB) lblB.textContent = embeds.beszel_url;
-      if (opnB) opnB.href = embeds.beszel_url;
+      setText($('#url-label-beszel'), embeds.beszel_url);
+      var ob = $('#open-beszel'); if (ob) ob.href = embeds.beszel_url;
     }
-    if (embeds.beszel_frame_url) {
-      state.beszelFrameURL = embeds.beszel_frame_url;
-    }
+    if (embeds.beszel_frame_url) state.beszelFrameURL = embeds.beszel_frame_url;
     if (embeds.kuma_url) {
       state.kumaDirectURL = embeds.kuma_url;
-      var lblK = document.getElementById('url-label-kuma');
-      var opnK = document.getElementById('open-kuma');
-      if (lblK) lblK.textContent = embeds.kuma_url;
-      if (opnK) opnK.href = embeds.kuma_url;
+      setText($('#url-label-kuma'), embeds.kuma_url);
+      var ok = $('#open-kuma'); if (ok) ok.href = embeds.kuma_url;
     }
-    if (embeds.kuma_frame_url) {
-      state.kumaFrameURL = embeds.kuma_frame_url;
-    }
-    var dotB = document.getElementById('dot-beszel');
-    var dotK = document.getElementById('dot-kuma');
-    if (dotB) dotB.className = 'win-dot ' + (embeds.beszel_online ? 'is-up' : 'is-down');
-    if (dotK) dotK.className = 'win-dot ' + (embeds.kuma_online ? 'is-up' : 'is-down');
+    if (embeds.kuma_frame_url) state.kumaFrameURL = embeds.kuma_frame_url;
+    var dB = $('#dot-beszel'), dK = $('#dot-kuma');
+    if (dB) dB.setAttribute('data-up', String(Boolean(embeds.beszel_online)));
+    if (dK) dK.setAttribute('data-up', String(Boolean(embeds.kuma_online)));
+    var both = embeds.beszel_online && embeds.kuma_online;
+    setText($('#more-monitoring-state'), both ? 'Erreichbar' : 'Gestört');
     ensureEmbedFramesLoaded(false);
   }
 
-  var beszelBar = document.getElementById('beszel-hosts-bar');
-  if (beszelBar) {
-    if (beszel && beszel.available && Array.isArray(beszel.hosts) && beszel.hosts.length > 0) {
-      beszelBar.hidden = false;
-      beszelBar.innerHTML = beszel.hosts.map(function (h) {
+  var bBar = $('#beszel-hosts-bar');
+  if (bBar) {
+    if (beszel && beszel.available && Array.isArray(beszel.hosts) && beszel.hosts.length) {
+      bBar.hidden = false;
+      setHTML(bBar, beszel.hosts.map(function (h) {
         var down = h.status !== 'up';
-        return (
-          '<div class="beszel-host-chip' + (down ? ' is-down' : '') + '">' +
-            '<strong>Beszel · ' + esc(h.name) + ' (' + esc((h.status || 'unknown').toUpperCase()) + ')</strong>' +
-            '<span class="beszel-host-stats">CPU ' + esc(h.cpu) + '% · RAM ' + esc(h.mem) + '% · Disk ' + esc(h.disk) + '%' + (h.temp > 0 ? (' · ' + esc(h.temp) + '°C') : '') + '</span>' +
-          '</div>'
-        );
-      }).join('');
-    } else {
-      beszelBar.hidden = true;
-    }
+        return '<li class="chip' + (down ? ' is-down' : '') + '"><span class="status-dot" data-up="' + String(!down) + '" aria-hidden="true"></span>' +
+          esc(h.name) + ' <span class="meta-label">CPU ' + Math.round(h.cpu) + ' %, RAM ' + Math.round(h.mem) + ' %, Disk ' + Math.round(h.disk) + ' %' +
+          (h.temp > 0 ? ', ' + Math.round(h.temp) + ' °C' : '') + '</span></li>';
+      }).join(''));
+    } else { bBar.hidden = true; }
   }
-
-  var kumaBar = document.getElementById('kuma-monitors-bar');
-  if (kumaBar) {
-    if (kuma && kuma.available && Array.isArray(kuma.monitors) && kuma.monitors.length > 0) {
-      kumaBar.hidden = false;
-      kumaBar.innerHTML = kuma.monitors.map(function (m) {
-        return (
-          '<div class="beszel-host-chip' + (!m.online ? ' is-down' : '') + '">' +
-            '<strong>Kuma · ' + esc(m.name) + '</strong>' +
-            '<span class="beszel-host-stats">' + (m.online ? ('ONLINE · ' + esc(m.latency_ms) + ' ms') : 'OFFLINE') + '</span>' +
-          '</div>'
-        );
-      }).join('');
-    } else {
-      kumaBar.hidden = true;
-    }
+  var kBar = $('#kuma-monitors-bar');
+  if (kBar) {
+    if (kuma && kuma.available && Array.isArray(kuma.monitors) && kuma.monitors.length) {
+      kBar.hidden = false;
+      setHTML(kBar, kuma.monitors.map(function (m) {
+        return '<li class="chip' + (!m.online ? ' is-down' : '') + '"><span class="status-dot" data-up="' + String(Boolean(m.online)) + '" aria-hidden="true"></span>' +
+          esc(m.name) + ' <span class="meta-label">' + (m.online ? Math.round(m.latency_ms) + ' ms' : 'Offline') + '</span></li>';
+      }).join(''));
+    } else { kBar.hidden = true; }
   }
 }
 
+// ─── HAUPT-RENDERER ───
 function renderPayload(data) {
   if (!data) return;
+  var level = (data.verdict && data.verdict.level) || 'ok';
 
-  var hostSubEl = document.getElementById('topbar-host-sub');
-  var verdictEl = document.getElementById('global-verdict');
-  var verdictTx = document.getElementById('global-verdict-text');
-  var bannerSrc = document.getElementById('banner-sources');
-  var row1Src   = document.getElementById('row1-source');
-  var row3Src   = document.getElementById('row3-source');
-  var row4Src   = document.getElementById('row4-source');
+  // Gesamtzustand: Kopfzeile, Streifen
+  var pill = $('#status-pill');
+  if (pill) pill.setAttribute('data-level', level);
+  setText($('#status-pill-text'), LEVEL_TEXT[level] || LEVEL_TEXT.ok);
+  if (pill) pill.setAttribute('title', 'Gesamtzustand: ' + (LEVEL_TEXT[level] || ''));
+  var verdict = $('#verdict');
+  if (verdict) verdict.setAttribute('data-level', level);
+  if (data.verdict) setText($('#verdict-text'), tidy(data.verdict.text));
+  if (data.sources && data.sources.length) setText($('#verdict-sources'), 'Quellen: ' + data.sources.join(', ') + '.');
 
-  if (hostSubEl && data.hostname) {
-    hostSubEl.textContent = data.hostname + ' · Uptime ' + (data.uptime_human || 'aktiv');
-  }
-  if (verdictEl && verdictTx && data.verdict) {
-    var vCls = data.verdict.level === 'crit' ? ' is-crit' : (data.verdict.level === 'warn' ? ' is-warn' : '');
-    verdictEl.className = 'global-verdict' + vCls;
-    verdictTx.textContent = data.verdict.text;
-  }
-  if (data.sources && data.sources.length) {
-    if (row1Src) row1Src.textContent = 'Live-Quellen: ' + data.sources.join(' · ');
-    if (bannerSrc) bannerSrc.textContent = 'HOMELAB OPERATIONS CENTER · ' + (data.host_ip || '192.168.178.90') + ' · ' + data.sources.join(' · ');
+  var host = data.hostname || data.host_ip || 'Docker-Host';
+  setText($('#ov-host'), host + (data.uptime_human ? ', läuft seit ' + data.uptime_human : ''));
+  setText($('#footer-host'), 'Docker-Host ' + (data.host_ip || ''));
+
+  // Kennzahlen
+  (data.executive_summary || []).forEach(function (item) {
+    var card = $('[data-exec-id="' + item.id + '"]');
+    if (!card) return;
+    card.setAttribute('data-status', item.status || 'ok');
+    setText($('.kpi-value', card), tidy(item.value));
+    setText($('.kpi-sub', card), tidy(item.sub));
+    var lines = (item.details && item.details.length ? item.details : [item.sub]).slice(0, 8);
+    if (item.source) lines = lines.concat(['Quelle: ' + item.source]);
+    setHTML($('.detail-list', card), detailItems(lines));
+  });
+
+  // Dienste-Kacheln
+  var matrix = $('#services-matrix');
+  if (matrix && Array.isArray(data.critical_services)) {
+    setHTML(matrix, data.critical_services.length ? data.critical_services.map(function (s) {
+      return '<li class="svc-tile' + (s.online ? '' : ' is-offline') + '"' + (s.online ? '' : ' title="' + esc(tidy(s.latency)) + '"') + '>' + serviceIcon(s) +
+        '<span class="svc-name">' + esc(s.name) + '</span>' +
+        '<span class="svc-cat">' + esc(tidy(s.category)) + '</span>' +
+        '<span class="svc-state"><span class="svc-state-line"><span class="status-dot" data-up="' + String(Boolean(s.online)) + '" aria-hidden="true"></span>' +
+        (s.online ? 'Online' : 'Offline') + '</span>' + (s.online ? '<span class="meta-label">' + esc(deNum(tidy(s.latency))) + '</span>' : '') + '</span></li>';
+    }).join('') : emptyState('Keine Dienste eingetragen.', 'Trag sie in Portainer als <code>CRITICAL_SERVICES</code> ein.'));
   }
 
-  // Zeile 1: Executive Summary (Expandable!)
-  if (Array.isArray(data.executive_summary)) {
-    data.executive_summary.forEach(function (item) {
-      var cardId = 'exec-' + item.id;
-      var card = document.querySelector('[data-exec-id="' + item.id + '"]');
+  // Host
+  var inf = data.infrastructure;
+  if (inf) {
+    (inf.gauges || []).forEach(function (g) {
+      var card = $('[data-gauge-id="' + g.id + '"]');
       if (!card) return;
-      var openCls = state.expandedCards.has(cardId) ? ' is-open' : '';
-      card.className = 'stat-card is-expandable' + (item.status && item.status !== 'ok' ? ' status-' + item.status : '') + openCls;
-      var valEl = card.querySelector('.stat-value');
-      var srcEl = card.querySelector('.stat-src-chip');
-      var subEl = card.querySelector('.stat-sub');
-      var drwEl = card.querySelector('[data-drawer-for="' + cardId + '"]');
-      if (valEl) valEl.textContent = item.value;
-      if (srcEl) srcEl.textContent = item.source;
-      if (subEl) subEl.textContent = item.sub;
-      if (drwEl) {
-        var dets = Array.isArray(item.details) && item.details.length ? item.details : [item.sub];
-        drwEl.innerHTML = dets.slice(0, 6).map(function (line) {
-          return '<div class="drawer-line"><span>' + esc(line) + '</span></div>';
-        }).join('');
-      }
+      var st = g.status || 'ok';
+      card.setAttribute('data-status', st);
+      setText($('.gauge-num', card), Math.round(g.value) + ' ' + (g.unit || '%'));
+      setText($('.state-tag', card), STATUS_TAG[st] || tidy(g.state_tag));
+      setText($('.gauge-detail', card), deNum(tidy(g.detail)));
+      var fill = $('.bar-fill', card);
+      if (fill) fill.style.width = Math.min(100, Math.max(0, g.value)) + '%';
+      var lines = (g.extra && g.extra.length ? g.extra : []).map(deNum);
+      if (g.threshold) lines.push(g.threshold);
+      setHTML($('.detail-list', card), detailItems(lines));
     });
-  }
-
-  // Icon-Zuordnung: Schlüsselwörter (Teilstring, Kleinschreibung) -> Dateinamen ohne -dark/-light.
-  // Bei neuen Diensten hier einen Eintrag ergänzen; Dateien liegen unter icons/<name>-<dark|light>.svg|png.
-  var SERVICE_ICON_RULES = [
-    [['immich'], 'immich', 'png'],
-    [['paperless', 'document'], 'documents', 'svg'],
-    [['library', 'bibliothek'], 'library', 'png'],
-    [['authelia'], 'authelia', 'png'],
-    [['home assistant', 'homeassistant', 'haos'], 'homeassistant', 'png'],
-    [['portainer'], 'portainer', 'svg'],
-    [['proxmox'], 'proxmox', 'svg'],
-    [['nginx', 'proxy manager', 'npm'], 'npm', 'svg'],
-    [['forgejo', 'gitea'], 'forgejo', 'svg'],
-    [['wud', "what's up"], 'wud', 'svg'],
-    [['ntfy'], 'ntfy', 'svg'],
-    [['vaultwarden'], 'vaultwarden', 'svg'],
-    [['uptime kuma', 'uptime-kuma', 'kuma'], 'uptime-kuma', 'svg'],
-    [['filebrowser'], 'filebrowser', 'svg'],
-    [['info-webseite', 'infowebseite'], 'info', 'svg']
-  ];
-
-  function serviceIconMarkup(svc) {
-    var key = ((svc.id || '') + ' ' + (svc.name || '')).toLowerCase();
-    var pair = null;
-    for (var i = 0; i < SERVICE_ICON_RULES.length && !pair; i++) {
-      var rule = SERVICE_ICON_RULES[i];
-      for (var k = 0; k < rule[0].length; k++) {
-        if (key.indexOf(rule[0][k]) !== -1) {
-          pair = ['/icons/' + rule[1] + '-dark.' + rule[2], '/icons/' + rule[1] + '-light.' + rule[2]];
-          break;
-        }
-      }
-    }
-    if (!pair) return '';
-    return (
-      '<img class="svc-icon svc-icon--dark" src="' + pair[0] + '" alt="" width="20" height="20" />' +
-      '<img class="svc-icon svc-icon--light" src="' + pair[1] + '" alt="" width="20" height="20" />'
-    );
-  }
-
-  // Zeile 2: Kritische Dienste (Reine binäre Statusmatrix — nicht anklickbar)
-  var matrixEl = document.getElementById('services-matrix');
-  if (matrixEl && Array.isArray(data.critical_services) && data.critical_services.length > 0) {
-    var cols = Math.min(Math.max(data.critical_services.length, 3), 6);
-    matrixEl.style.setProperty('--svc-cols', String(cols));
-    matrixEl.innerHTML = data.critical_services.map(function (svc) {
-      var offCls = svc.online ? '' : ' is-offline';
-      var badgeText = svc.online ? 'ONLINE' : 'OFFLINE';
-      return (
-        '<article class="svc-tile' + offCls + '">' +
-          '<div class="svc-head">' +
-            '<span class="svc-title-wrap">' + serviceIconMarkup(svc) + '<h3 class="svc-name">' + esc(svc.name) + '</h3></span>' +
-            '<span class="svc-badge"><span class="svc-led"></span>' + badgeText + '</span>' +
-          '</div>' +
-          '<div class="svc-foot">' +
-            '<span>' + esc(svc.category) + '</span>' +
-            '<span class="svc-latency">' + esc(svc.latency) + '</span>' +
-          '</div>' +
-        '</article>'
-      );
-    }).join('');
-  }
-
-  // Zeile 3: Infrastruktur Gauges + Live Network Sparkline (Expandable!)
-  if (data.infrastructure) {
-    if (row3Src && data.infrastructure.source) row3Src.textContent = data.infrastructure.source;
-    (data.infrastructure.gauges || []).forEach(function (g) {
-      var cid = 'gauge-' + g.id;
-      var card = document.querySelector('[data-gauge-id="' + g.id + '"]');
-      if (!card) return;
-      var openCls = state.expandedCards.has(cid) ? ' is-open' : '';
-      card.className = 'gauge-card is-expandable' + (g.status && g.status !== 'ok' ? ' status-' + g.status : '') + openCls;
-      var numEl = card.querySelector('.gauge-num');
-      var tagEl = card.querySelector('.gauge-state-tag');
-      var detEl = card.querySelector('.gauge-detail');
-      var fillEl = card.querySelector('.gauge-fill');
-      var drwEl = card.querySelector('[data-drawer-for="' + cid + '"]');
-      if (numEl) numEl.textContent = Math.round(g.value) + ' ' + g.unit;
-      if (tagEl) tagEl.textContent = g.state_tag;
-      if (detEl) detEl.textContent = g.detail;
-      if (fillEl) fillEl.style.width = Math.min(100, Math.max(0, g.value)) + '%';
-      if (drwEl) {
-        var extra = Array.isArray(g.extra) && g.extra.length ? g.extra : [g.detail];
-        drwEl.innerHTML = extra.map(function (line) {
-          return '<div class="drawer-line"><span>' + esc(line) + '</span></div>';
-        }).join('') + '<div class="drawer-actions"><button type="button" class="win-btn" onclick="applyTab(\'telemetry\')">Live-Verlauf ansehen →</button></div>';
-      }
-    });
-
-    if (data.infrastructure.network) {
-      var net = data.infrastructure.network;
-      var ifEl = document.getElementById('net-iface-label');
-      var inEl = document.getElementById('net-in-val');
-      var outEl = document.getElementById('net-out-val');
-      var spIn = document.getElementById('spark-in');
-      var spOut = document.getElementById('spark-out');
-      var netDrw = document.querySelector('[data-drawer-for="gauge-net"]');
-      if (ifEl) ifEl.textContent = 'NIC ' + (net.interface || 'eth0');
-      if (inEl) inEl.textContent = net.inbound_str;
-      if (outEl) outEl.textContent = net.outbound_str;
-      var allRates = (net.in_history || []).concat(net.out_history || []);
-      var maxRate = allRates.reduce(function (m, x) { return Math.max(m, x); }, 0.01);
-      if (spIn) spIn.setAttribute('points', buildPoints((net.in_history || []).slice(-18), 240, 26, maxRate * 1.15, 3));
-      if (spOut) spOut.setAttribute('points', buildPoints((net.out_history || []).slice(-18), 240, 26, maxRate * 1.15, 3));
-      if (netDrw) {
-        netDrw.innerHTML =
-          '<div class="drawer-line"><span>Interface</span><code>' + esc(net.interface || 'eth0') + '</code></div>' +
-          '<div class="drawer-line"><span>Empfangen (RX)</span><span>' + esc((net.rx_total_gb || 0).toFixed(2)) + ' GB</span></div>' +
-          '<div class="drawer-line"><span>Gesendet (TX)</span><span>' + esc((net.tx_total_gb || 0).toFixed(2)) + ' GB</span></div>' +
-          '<div class="drawer-actions"><button type="button" class="win-btn" onclick="applyTab(\'telemetry\')">Live-Graph öffnen →</button></div>';
-      }
+    var net = inf.network;
+    if (net) {
+      setText($('#net-iface-label'), net.interface || 'eth0');
+      setText($('#net-in-val'), deNum(net.inbound_str));
+      setText($('#net-out-val'), deNum(net.outbound_str));
+      var maxRate = (net.in_history || []).concat(net.out_history || []).reduce(function (m, x) { return Math.max(m, x); }, 0.01);
+      var sIn = $('#spark-in'), sOut = $('#spark-out');
+      if (sIn) sIn.setAttribute('points', buildPoints((net.in_history || []).slice(-18), 240, 28, maxRate * 1.15, 3));
+      if (sOut) sOut.setAttribute('points', buildPoints((net.out_history || []).slice(-18), 240, 28, maxRate * 1.15, 3));
+      setHTML($('#net-details'),
+        '<li class="detail-row"><span>Schnittstelle</span><code>' + esc(net.interface || 'eth0') + '</code></li>' +
+        '<li class="detail-row"><span>Empfangen gesamt</span><span>' + fmt2(net.rx_total_gb) + ' GB</span></li>' +
+        '<li class="detail-row"><span>Gesendet gesamt</span><span>' + fmt2(net.tx_total_gb) + ' GB</span></li>');
     }
   }
 
-  // Zeile 4: Container Health (Expandable!)
-  if (data.container_health) {
-    var ch = data.container_health;
-    if (row4Src) row4Src.textContent = 'Quellen: ' + ch.source + ' & WUD';
+  // Container
+  var ch = data.container_health;
+  if (ch) {
+    var setMini = function (id, num, status) {
+      var el = $(id);
+      if (!el) return;
+      el.setAttribute('data-status', status);
+      setText($('.mini-kpi-num', el), num);
+    };
+    setMini('#cnt-healthy', ch.available ? ch.healthy : '–', !ch.available ? 'none' : (ch.unhealthy > 0 ? 'warn' : 'ok'));
+    setText($('#cnt-healthy-sub'), ch.available ? 'von ' + ch.total + ' Containern' : 'Docker-Socket fehlt');
+    setMini('#cnt-unhealthy', ch.available ? ch.unhealthy : '–', !ch.available ? 'none' : (ch.unhealthy > 0 ? 'crit' : 'ok'));
+    setMini('#cnt-restarts', ch.available ? ch.restarts : '–', !ch.available ? 'none' : (ch.restarts >= 5 ? 'crit' : (ch.restarts > 0 ? 'warn' : 'ok')));
 
-    var cH = document.getElementById('cnt-healthy');
-    var cU = document.getElementById('cnt-unhealthy');
-    var cR = document.getElementById('cnt-restarts');
-    var cSub = document.getElementById('cnt-healthy-sub');
-
-    if (cH) {
-      cH.className = 'cnt-stat is-expandable' + (!ch.available ? ' status-warn' : (ch.unhealthy > 0 ? ' status-warn' : '')) + (state.expandedCards.has('cnt-healthy') ? ' is-open' : '');
-      cH.querySelector('.cnt-num').textContent = ch.available ? String(ch.healthy) : 'n/a';
-      if (cSub) cSub.textContent = ch.available ? ('von ' + ch.total + ' Containern') : 'Socket fehlt';
-      var dh = cH.querySelector('[data-drawer-for="cnt-healthy"]');
-      if (dh) dh.innerHTML = '<div class="drawer-line"><span>Aktiv &amp; gesund</span><span>' + esc(ch.healthy) + ' / ' + esc(ch.total) + '</span></div><div class="drawer-actions"><button type="button" class="win-btn" onclick="applyTab(\'telemetry\')">Container Explorer →</button></div>';
-    }
-    if (cU) {
-      cU.className = 'cnt-stat is-expandable' + (ch.unhealthy > 0 ? ' status-crit' : '') + (state.expandedCards.has('cnt-unhealthy') ? ' is-open' : '');
-      cU.querySelector('.cnt-num').textContent = ch.available ? String(ch.unhealthy) : 'n/a';
-      var du = cU.querySelector('[data-drawer-for="cnt-unhealthy"]');
-      if (du) du.innerHTML = '<div class="drawer-line"><span>Unhealthy / Crashed</span><span>' + esc(ch.unhealthy) + '</span></div><div class="drawer-actions"><button type="button" class="win-btn" onclick="setContainerFilter(\'unhealthy\');applyTab(\'telemetry\')">Filtern →</button></div>';
-    }
-    if (cR) {
-      cR.className = 'cnt-stat is-expandable' + (ch.restarts >= 5 ? ' status-crit' : (ch.restarts > 0 ? ' status-warn' : '')) + (state.expandedCards.has('cnt-restarts') ? ' is-open' : '');
-      cR.querySelector('.cnt-num').textContent = ch.available ? String(ch.restarts) : 'n/a';
-      var dr = cR.querySelector('[data-drawer-for="cnt-restarts"]');
-      if (dr) {
-        if (ch.top_restarts && ch.top_restarts.length) {
-          dr.innerHTML = ch.top_restarts.map(function (r) {
-            return '<div class="drawer-line"><span>' + esc(r.name) + '</span><span>x' + esc(r.count) + '</span></div>';
-          }).join('');
-        } else {
-          dr.innerHTML = '<div class="drawer-line"><span>Neustarts</span><span>0 · Alles stabil</span></div>';
-        }
+    var rl = $('#restart-list');
+    var wud = data.wud || {};
+    var rows = [];
+    if (!ch.available) {
+      rows.push('<li class="row-item"><span class="row-main">Docker-Socket ist nicht eingebunden.<span class="row-sub">Ohne ihn gibt es keine Container-Daten.</span></span></li>');
+    } else {
+      (ch.top_restarts || []).slice(0, 3).forEach(function (r) {
+        rows.push('<li class="row-item"><span class="row-main">' + esc(r.name) + '<span class="row-sub">' + esc(tidy(r.reason)) + '</span></span><span class="row-end">' + esc(r.count) + '×</span></li>');
+      });
+      if (!rows.length && wud.available && wud.updates && wud.updates.length) {
+        wud.updates.slice(0, 3).forEach(function (u) {
+          rows.push('<li class="row-item"><span class="row-main">' + esc(u.container) + '<span class="row-sub">Update ' + esc(u.current_tag) + ' auf ' + esc(u.new_tag) + '</span></span><span class="badge badge--update">Update</span></li>');
+        });
       }
+      if (!rows.length) rows.push('<li class="row-item"><span class="row-main">Nichts auffällig.<span class="row-sub">Keine Neustarts, keine offenen Updates.</span></span></li>');
     }
-
-    var rl = document.getElementById('restart-list');
-    if (rl) {
-      var hasR = ch.available && ch.top_restarts && ch.top_restarts.length > 0;
-      var hasW = data.wud && data.wud.available && data.wud.updates && data.wud.updates.length > 0;
-      if (!ch.available) {
-        rl.innerHTML = '<li class="restart-item"><div class="restart-reason">Docker Socket nicht gemountet</div></li>';
-      } else if (hasR) {
-        rl.innerHTML = ch.top_restarts.slice(0, 2).map(function (r) {
-          return '<li class="restart-item"><div><div class="restart-name">' + esc(r.name) + '</div><div class="restart-reason">' + esc(r.reason) + '</div></div><span class="restart-count">' + esc(r.count) + '</span></li>';
-        }).join('');
-      } else if (hasW) {
-        rl.innerHTML = data.wud.updates.slice(0, 2).map(function (u) {
-          return '<li class="restart-item"><div><div class="restart-name">' + esc(u.container) + '</div><div class="restart-reason">' + esc(u.current_tag) + ' → ' + esc(u.new_tag) + '</div></div><span class="restart-count">UPD</span></li>';
-        }).join('');
-      } else {
-        rl.innerHTML = '<li class="restart-empty"><span>Alle Container ohne Neustarts</span><span>0 Restarts</span></li>';
-      }
-    }
+    setHTML(rl, rows.join(''));
   }
 
-  // Zeile 5: Incidents (Expandable!)
-  var incList = document.getElementById('incidents-list');
-  if (incList && Array.isArray(data.incidents) && data.incidents.length > 0) {
-    incList.innerHTML = data.incidents.slice(0, 5).map(function (inc, idx) {
-      var cid = 'inc-' + idx + '-' + (inc.title || '').slice(0, 16);
-      var openCls = state.expandedCards.has(cid) ? ' is-open' : '';
-      return (
-        '<li class="incident-card level-' + esc(inc.level) + ' is-expandable' + openCls + '" data-card-id="' + esc(cid) + '">' +
-          '<div class="inc-row-main">' +
-            '<div class="inc-left">' +
-              '<span class="inc-badge">' + esc(inc.badge) + '</span>' +
-              '<div class="inc-text">' +
-                '<span class="inc-title">' + esc(inc.title) + '</span>' +
-                '<span class="inc-meta">' + esc(inc.meta) + '</span>' +
-              '</div>' +
-            '</div>' +
-            '<div class="card-head-right">' +
-              '<span class="inc-time">' + esc(inc.time) + '</span>' +
-              '<span class="chevron">▾</span>' +
-            '</div>' +
-          '</div>' +
-          '<div class="card-drawer">' +
-            '<div class="drawer-line"><span>' + esc(inc.detail || inc.meta) + '</span></div>' +
-          '</div>' +
-        '</li>'
-      );
-    }).join('');
+  // Meldungen
+  var incList = $('#incidents-list');
+  if (incList && Array.isArray(data.incidents)) {
+    setHTML(incList, data.incidents.length ? data.incidents.slice(0, 5).map(function (inc) {
+      var id = 'inc-' + (inc.title || '');
+      var lvl = inc.level === 'crit' ? 'crit' : (inc.level === 'warn' ? 'warn' : 'info');
+      var label = tidy(inc.badge || (lvl === 'crit' ? 'Kritisch' : lvl === 'warn' ? 'Warnung' : 'Info'));
+      var cls = /update/i.test(label) ? 'update' : lvl;
+      return '<li class="inc-item" data-level="' + lvl + '"><details data-fold-id="' + esc(id) + '"' + openAttr(id) + '>' +
+        '<summary class="inc-row"><span class="badge badge--' + cls + '">' + esc(label) + '</span>' +
+        '<span class="inc-text"><span class="inc-title">' + esc(tidy(inc.title)) + '</span><span class="inc-meta">' + esc(tidy(inc.meta)) + '</span></span>' +
+        '<span class="inc-end">' + esc(tidy(inc.time)) + '</span></summary>' +
+        '<p class="inc-detail">' + esc(deNum(tidy(inc.detail || inc.meta))) + '</p></details></li>';
+    }).join('') : emptyState('Keine Meldungen.', 'Alles ruhig auf dem Server.'));
   }
 
   renderWUD(data.wud);
+  renderServiceLinks(data);
   renderEmbeds(data.embeds, data.beszel, data.kuma);
   renderLiveCharts(data);
   renderContainerExplorer(data.containers);
@@ -935,127 +777,164 @@ function renderPayload(data) {
   state.lastPayload = data;
 }
 
-// ─── 8. LIVE POLLING & TEST SCENARIOS (ONLY MORITZ' REAL SERVICES) ───
-(function () {
-  var demoData = {
-    hostname: 'homelab-192.168.178.90',
-    host_ip: '192.168.178.90',
-    uptime_human: '14d 6h',
-    sources: ['Docker Engine', 'Host /proc', 'Uptime Kuma', 'Beszel', 'WUD'],
-    verdict: { level: 'ok', text: 'ALLE SYSTEME NOMINAL · VORSCHAU (LIVE AKTIV IM DOCKER-STACK)' },
-    executive_summary: [
-      { id: 'services-online', value: '6 / 6', source: 'Uptime Kuma', status: 'ok', sub: '100 % Verfügbarkeit', details: ['✓ Vaultwarden (4 ms)', '✓ Immich (8 ms)', '✓ Paperless-ngx (6 ms)', '✓ Nginx Proxy Manager (3 ms)', '✓ Uptime Kuma (5 ms)', '✓ Website (2 ms)'] },
-      { id: 'hosts-online', value: '1 / 1', source: 'Beszel', status: 'ok', sub: '192.168.178.90 · Uptime 14d 6h', details: ['Docker-Host (UP): CPU 24% · RAM 52% · Disk 58%'] },
-      { id: 'containers-healthy', value: '14 / 14', source: 'Docker', status: 'ok', sub: '14 laufende Container · 0 unhealthy', details: ['Healthy / Laufend: 14', 'Unhealthy: 0', 'Neustarts: 0', 'WUD Updates: 2'] },
-      { id: 'ssl-status', value: 'OK', source: 'Live TLS', status: 'ok', sub: 'Min. 68 Tage · info.moritzhammer.org', details: ['✓ info.moritzhammer.org: noch 68 Tage'] }
-    ],
-    critical_services: [
-      { id: 'vaultwarden', name: 'Vaultwarden', category: 'Passwort-Manager', target: 'http://192.168.178.90:8081', online: true, latency: '4 ms', http_code: 200, container_status: 'vaultwarden (Up 14 days)' },
-      { id: 'immich', name: 'Immich', category: 'Fotoverwaltung', target: 'http://192.168.178.90:2283', online: true, latency: '8 ms', http_code: 200, container_status: 'immich_server (Up 14 days)' },
-      { id: 'paperless-ngx', name: 'Paperless-ngx', category: 'Dokumente', target: 'http://192.168.178.90:8000', online: true, latency: '6 ms', http_code: 302, container_status: 'paperless_webserver (Up 14 days)' },
-      { id: 'nginx-proxy-manager', name: 'Nginx Proxy Manager', category: 'Reverse Proxy & SSL', target: 'http://192.168.178.90:81', online: true, latency: '3 ms', http_code: 200, container_status: 'nginx_manager (Up 14 days)' },
-      { id: 'uptime-kuma', name: 'Uptime Kuma', category: 'Monitoring', target: 'http://192.168.178.90:3001', online: true, latency: '5 ms', http_code: 200, container_status: 'uptime-kuma (Up 14 days)' },
-      { id: 'website', name: 'Website', category: 'info.moritzhammer.org', target: 'http://192.168.178.90:8080', online: true, latency: '2 ms', http_code: 200, container_status: 'website (Up 2 days)' }
-    ],
-    infrastructure: {
-      source: 'Live /proc · 192.168.178.90',
-      cpu_history: [18, 22, 20, 26, 24, 21, 28, 25, 23, 24, 22, 24],
-      ram_history: [50, 51, 51, 52, 52, 52, 53, 52, 52, 52, 52, 52],
-      gauges: [
-        { id: 'cpu', value: 24, unit: '%', status: 'ok', state_tag: 'NOMINAL', detail: '8 vCPU · Load 0.84', extra: ['Load 1m / 5m / 15m: 0.84 · 0.92 · 0.88', '8 vCPUs aktiv'] },
-        { id: 'ram', value: 52, unit: '%', status: 'ok', state_tag: 'NOMINAL', detail: '16.6 / 32.0 GB belegt', extra: ['Verfügbar: 15.4 GB', 'Buffers & Page-Cache: 5.2 GB'] },
-        { id: 'disk', value: 58, unit: '%', status: 'ok', state_tag: 'NOMINAL', detail: '580 GB / 1.0 TB', extra: ['Frei: 420 GB · Mount: /', 'Belegt: 580 GB'] }
-      ],
-      network: { interface: 'ens18', inbound_str: '18.4 Mbit/s', outbound_str: '6.2 Mbit/s', rx_total_gb: 142.8, tx_total_gb: 64.1, in_history: [10, 14, 18, 15, 22, 19, 17, 18], out_history: [4, 5, 6, 5, 8, 7, 6, 6] }
-    },
-    container_health: { available: true, source: 'Docker Engine', healthy: 14, unhealthy: 0, total: 14, restarts: 0, top_restarts: [] },
-    containers: [
-      { name: 'vaultwarden', stack: 'vaultwarden', image: 'vaultwarden/server:latest', state: 'running', status_text: 'Up 14 days (healthy)', health: 'healthy', restarts: 0, ports: [':8081→80/tcp'] },
-      { name: 'immich_server', stack: 'immich', image: 'ghcr.io/immich-app/immich-server:release', state: 'running', status_text: 'Up 14 days (healthy)', health: 'healthy', restarts: 0, ports: [':2283→2283/tcp'] },
-      { name: 'paperless_webserver', stack: 'paperless', image: 'ghcr.io/paperless-ngx/paperless-ngx:latest', state: 'running', status_text: 'Up 14 days (healthy)', health: 'healthy', restarts: 0, ports: [':8000→8000/tcp'] },
-      { name: 'nginx_manager', stack: 'nginx_manager', image: 'jc21/nginx-proxy-manager:latest', state: 'running', status_text: 'Up 14 days', health: 'running', restarts: 0, ports: [':81→81/tcp', ':443→443/tcp'] },
-      { name: 'uptime-kuma', stack: 'kuma_monitoring', image: 'louislam/uptime-kuma:1', state: 'running', status_text: 'Up 14 days (healthy)', health: 'healthy', restarts: 0, ports: [':3001→3001/tcp'] },
-      { name: 'beszel', stack: 'beszel', image: 'henrygd/beszel:latest', state: 'running', status_text: 'Up 14 days', health: 'running', restarts: 0, ports: [':8099→8090/tcp'] }
-    ],
-    ssl_certs: [{ domain: 'info.moritzhammer.org', days_left: 68, valid: true, issuer: 'Cloudflare / Let\'s Encrypt', not_after: '27.01.2027' }],
-    wud: {
-      available: true, total_watched: 14, updates_available: 2,
-      updates: [
-        { container: 'immich_server', image: 'ghcr.io/immich-app/immich-server', current_tag: 'v1.124.0', new_tag: 'v1.125.2', semver_diff: 'minor', caution_db: true },
-        { container: 'filebrowser', image: 'filebrowser/filebrowser', current_tag: 'v2.31.1', new_tag: 'v2.31.2', semver_diff: 'patch', caution_db: false }
-      ]
-    },
-    embeds: {
-      beszel_url: 'http://192.168.178.90:8099', beszel_online: true,
-      kuma_url: 'http://192.168.178.90:3001/status/overview', kuma_online: true
-    },
-    incidents: [
-      { level: 'warn', badge: 'UPDATE', title: 'WUD: 2 Container-Updates verfügbar (immich_server, filebrowser)', meta: 'What\'s Up Docker · Minor & Patch Update', detail: 'Vor dem Immich-Update Proxmox-Snapshot prüfen.', time: 'WUD' },
-      { level: 'info', badge: 'INFO', title: 'SSL-Zertifikate gültig (noch 68 Tage)', meta: 'Live TLS · info.moritzhammer.org', detail: 'Zertifikat gültig bis 27.01.2027.', time: 'OK' },
-      { level: 'info', badge: 'INFO', title: 'Docker Engine stabil · 14 / 14 Container healthy', meta: 'Host 192.168.178.90 · 0 Neustarts', detail: 'Alle Produktiv-Stacks laufen ohne Fehler.', time: 'LIVE' }
-    ]
-  };
+// ─── DATENQUELLE: LIVE, BEISPIEL, TEST ───
+function setConnState(kind) {
+  var pill = $('#conn-pill');
+  if (pill) pill.setAttribute('data-state', kind);
+  var txt = kind === 'live' ? 'Live, Stand ' + timeNow()
+    : kind === 'demo' ? 'Beispielwerte'
+    : kind === 'test' ? 'Testdaten' : 'Verbinde …';
+  setText($('#conn-pill-text'), txt);
 
-  var testScenarios = {
-    warn: JSON.parse(JSON.stringify(demoData)),
-    crit: JSON.parse(JSON.stringify(demoData))
-  };
-  testScenarios.warn.verdict = { level: 'warn', text: 'WARNUNG AKTIV · RESSOURCENLAST & SSL-LAUFZEIT PRÜFEN' };
-  testScenarios.warn.executive_summary[3] = { id: 'ssl-status', value: '14 TAGE', source: 'Live TLS', status: 'warn', sub: 'info.moritzhammer.org läuft in 14d ab', details: ['info.moritzhammer.org: noch 14 Tage'] };
-  testScenarios.warn.infrastructure.gauges[0] = { id: 'cpu', value: 78, unit: '%', status: 'warn', state_tag: 'WARNUNG (70–85%)', detail: '8 vCPU · Load 5.40', extra: ['Immich ML-Indexing aktiv'] };
-  testScenarios.warn.infrastructure.gauges[1] = { id: 'ram', value: 83, unit: '%', status: 'warn', state_tag: 'WARNUNG (75–90%)', detail: '26.5 / 32.0 GB belegt', extra: ['Verfügbar: 5.5 GB'] };
-
-  testScenarios.crit.verdict = { level: 'crit', text: 'EINGRIFF ERFORDERLICH · IMMICH & PAPERLESS-NGX OFFLINE' };
-  testScenarios.crit.executive_summary[0] = { id: 'services-online', value: '4 / 6', source: 'Uptime Kuma', status: 'crit', sub: '2 kritische Dienste OFFLINE', details: ['✕ Immich (HTTP 502)', '✕ Paperless-ngx (TIMEOUT)'] };
-  testScenarios.crit.executive_summary[2] = { id: 'containers-healthy', value: '12 / 14', source: 'Docker', status: 'crit', sub: '2 Container UNHEALTHY', details: ['Unhealthy: immich_server, paperless_webserver'] };
-  testScenarios.crit.critical_services[1].online = false; testScenarios.crit.critical_services[1].latency = 'HTTP 502';
-  testScenarios.crit.critical_services[2].online = false; testScenarios.crit.critical_services[2].latency = 'TIMEOUT';
-  testScenarios.crit.infrastructure.gauges[0] = { id: 'cpu', value: 92, unit: '%', status: 'crit', state_tag: 'KRITISCH (>85%)', detail: '8 vCPU · Load 9.85', extra: ['Kritische Auslastung'] };
-  testScenarios.crit.container_health = { available: true, source: 'Docker Engine', healthy: 12, unhealthy: 2, total: 14, restarts: 5, top_restarts: [{ name: 'immich_server', count: 3, reason: 'Healthcheck fehlgeschlagen' }, { name: 'paperless_webserver', count: 2, reason: 'OOMKilled' }] };
-  testScenarios.crit.incidents = [
-    { level: 'crit', badge: 'KRITISCH', title: 'Immich OFFLINE (HTTP 502)', meta: 'http://192.168.178.90:2283', detail: 'Container immich_server unhealthy · Logs in Dozzle prüfen.', time: 'AKTIV' },
-    { level: 'crit', badge: 'KRITISCH', title: 'Paperless-ngx OFFLINE (TIMEOUT)', meta: 'http://192.168.178.90:8000', detail: 'Container paperless_webserver OOMKilled.', time: 'AKTIV' },
-    { level: 'crit', badge: 'KRITISCH', title: 'CPU-Last kritisch (92 %)', meta: 'Host 192.168.178.90 · Load 9.85', detail: 'Sofort Prozesse in Beszel prüfen.', time: 'AKTIV' }
-  ];
-
-  async function fetchLive() {
-    if (state.simMode !== 'live') return;
-    var liveBtn = document.getElementById('btn-mode-live');
-    try {
-      var r = await fetch('/api/status', { cache: 'no-store' });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      var data = await r.json();
-      state.liveConnected = true;
-      state.countdown = state.pollEverySec;
-      if (liveBtn) liveBtn.textContent = 'Live';
-      renderPayload(data);
-    } catch (e) {
-      if (window.console && console.warn) console.warn('NOC /api/status fallback:', e);
-      state.liveConnected = false;
-      if (liveBtn) liveBtn.textContent = 'Demo';
-      if (!state.lastPayload) {
-        renderPayload(demoData);
-      }
-    }
-  }
-
-  window.__nocHandleSimClick = function (btn) {
-    var m = btn.getAttribute('data-sim');
-    state.simMode = m;
-    document.querySelectorAll('[data-sim]').forEach(function (b) {
-      b.setAttribute('aria-pressed', String(b === btn));
-    });
-    if (m === 'live') {
-      fetchLive();
-    } else if (testScenarios[m]) {
-      renderPayload(testScenarios[m]);
-    }
-  };
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', fetchLive);
+  var banner = $('#data-banner');
+  if (!banner) return;
+  var btn = $('button', banner);
+  if (kind === 'demo') {
+    banner.hidden = false;
+    banner.setAttribute('data-kind', 'demo');
+    setText($('#data-banner-text'), 'Keine Verbindung zum Server. Du siehst Beispielwerte.');
+    if (btn) { btn.setAttribute('data-action', 'retry'); setText(btn, 'Erneut versuchen'); btn.title = 'Erneut verbinden'; }
+  } else if (kind === 'test') {
+    banner.hidden = false;
+    banner.setAttribute('data-kind', 'test');
+    setText($('#data-banner-text'), 'Du siehst Testdaten, keine echten Werte.');
+    if (btn) { btn.setAttribute('data-action', 'live'); setText(btn, 'Zurück zu Live'); btn.title = 'Live-Daten anzeigen'; }
   } else {
-    fetchLive();
+    banner.hidden = true;
   }
-  setInterval(fetchLive, state.pollEverySec * 1000);
+}
+
+var demoData = {
+  hostname: 'docker-host',
+  host_ip: '192.168.178.90',
+  uptime_human: '14d 6h',
+  sources: ['Docker Engine', 'Host /proc', 'Uptime Kuma', 'Beszel', 'WUD'],
+  verdict: { level: 'ok', text: 'Alles in Ordnung. Kein Eingriff nötig.' },
+  executive_summary: [
+    { id: 'services-online', value: '6 / 6', source: 'Uptime Kuma', status: 'ok', sub: '100 % verfügbar', details: ['Vaultwarden: 4 ms', 'Immich: 8 ms', 'Paperless-ngx: 6 ms', 'Nginx Proxy Manager: 3 ms', 'Uptime Kuma: 5 ms', 'Website: 2 ms'] },
+    { id: 'hosts-online', value: '1 / 1', source: 'Beszel', status: 'ok', sub: 'Docker-Host, seit 14d 6h', details: ['Docker-Host: CPU 24 %, RAM 52 %, Disk 58 %'] },
+    { id: 'containers-healthy', value: '14 / 14', source: 'Docker', status: 'ok', sub: '14 laufen, keiner gestört', details: ['Gesund oder laufend: 14', 'Nicht gesund: 0', 'Neustarts: 0', 'Updates: 2'] },
+    { id: 'ssl-status', value: '68 Tage', source: 'Live TLS', status: 'ok', sub: 'Kürzeste Laufzeit: info.moritzhammer.org', details: ['info.moritzhammer.org: noch 68 Tage'] }
+  ],
+  critical_services: [
+    { id: 'vaultwarden', name: 'Vaultwarden', category: 'Passwort-Manager', target: 'http://192.168.178.90:8081', online: true, latency: '4 ms' },
+    { id: 'immich', name: 'Immich', category: 'Fotoverwaltung', target: 'http://192.168.178.90:2283', online: true, latency: '8 ms' },
+    { id: 'paperless-ngx', name: 'Paperless-ngx', category: 'Dokumente', target: 'http://192.168.178.90:8000', online: true, latency: '6 ms' },
+    { id: 'nginx-proxy-manager', name: 'Nginx Proxy Manager', category: 'Reverse Proxy und SSL', target: 'http://192.168.178.90:81', online: true, latency: '3 ms' },
+    { id: 'uptime-kuma', name: 'Uptime Kuma', category: 'Monitoring', target: 'http://192.168.178.90:3001', online: true, latency: '5 ms' },
+    { id: 'website', name: 'Website', category: 'info.moritzhammer.org', target: 'http://192.168.178.90:8080', online: true, latency: '2 ms' }
+  ],
+  infrastructure: {
+    source: 'Live /proc',
+    cpu_history: [18, 22, 20, 26, 24, 21, 28, 25, 23, 24, 22, 24],
+    ram_history: [50, 51, 51, 52, 52, 52, 53, 52, 52, 52, 52, 52],
+    gauges: [
+      { id: 'cpu', value: 24, unit: '%', status: 'ok', detail: '8 vCPU, Load 0.84', threshold: 'Normal unter 70 %, erhöht ab 70 %, kritisch über 85 %', extra: ['Load 1, 5 und 15 Min.: 0.84, 0.92, 0.88'] },
+      { id: 'ram', value: 52, unit: '%', status: 'ok', detail: '16.6 / 32.0 GB belegt', threshold: 'Normal unter 75 %, erhöht ab 75 %, kritisch über 90 %', extra: ['Verfügbar: 15.4 GB', 'Buffers und Cache: 5.2 GB'] },
+      { id: 'disk', value: 58, unit: '%', status: 'ok', detail: '580 GB / 1.0 TB', threshold: 'Normal unter 80 %, erhöht ab 80 %, kritisch über 90 %', extra: ['Frei: 420 GB auf /'] }
+    ],
+    network: { interface: 'ens18', inbound_str: '18.4 Mbit/s', outbound_str: '6.2 Mbit/s', rx_total_gb: 142.8, tx_total_gb: 64.1, in_history: [10, 14, 18, 15, 22, 19, 17, 18], out_history: [4, 5, 6, 5, 8, 7, 6, 6] }
+  },
+  container_health: { available: true, source: 'Docker Engine', healthy: 14, unhealthy: 0, total: 14, restarts: 0, top_restarts: [] },
+  containers: [
+    { name: 'vaultwarden', stack: 'vaultwarden', image: 'vaultwarden/server:latest', status_text: 'Up 14 days (healthy)', health: 'healthy', restarts: 0, ports: [':8081→80/tcp'] },
+    { name: 'immich_server', stack: 'immich', image: 'ghcr.io/immich-app/immich-server:release', status_text: 'Up 14 days (healthy)', health: 'healthy', restarts: 0, ports: [':2283→2283/tcp'] },
+    { name: 'paperless_webserver', stack: 'paperless', image: 'ghcr.io/paperless-ngx/paperless-ngx:latest', status_text: 'Up 14 days (healthy)', health: 'healthy', restarts: 0, ports: [':8000→8000/tcp'] },
+    { name: 'nginx_manager', stack: 'nginx_manager', image: 'jc21/nginx-proxy-manager:latest', status_text: 'Up 14 days', health: 'running', restarts: 0, ports: [':81→81/tcp', ':443→443/tcp'] },
+    { name: 'uptime-kuma', stack: 'kuma_monitoring', image: 'louislam/uptime-kuma:1', status_text: 'Up 14 days (healthy)', health: 'healthy', restarts: 0, ports: [':3001→3001/tcp'] },
+    { name: 'beszel', stack: 'beszel', image: 'henrygd/beszel:latest', status_text: 'Up 14 days', health: 'running', restarts: 0, ports: [':8099→8090/tcp'] }
+  ],
+  ssl_certs: [{ domain: 'info.moritzhammer.org', days_left: 68, valid: true, issuer: 'Let\'s Encrypt', not_after: '27/01/2027' }],
+  wud: {
+    available: true, total_watched: 14, updates_available: 2,
+    updates: [
+      { container: 'immich_server', image: 'ghcr.io/immich-app/immich-server', current_tag: 'v1.124.0', new_tag: 'v1.125.2', semver_diff: 'minor', caution_db: true },
+      { container: 'filebrowser', image: 'filebrowser/filebrowser', current_tag: 'v2.31.1', new_tag: 'v2.31.2', semver_diff: 'patch', caution_db: false }
+    ]
+  },
+  embeds: { beszel_url: 'http://192.168.178.90:8099', beszel_online: true, kuma_url: 'http://192.168.178.90:3001/status/overview', kuma_online: true },
+  incidents: [
+    { level: 'warn', badge: 'Update', title: '2 Container-Updates verfügbar', meta: 'Betroffen: immich_server, filebrowser', detail: 'Vor dem Immich-Update einen Proxmox-Snapshot anlegen.', time: 'WUD' },
+    { level: 'info', badge: 'Info', title: 'Zertifikate gültig, noch 68 Tage', meta: 'Live TLS, info.moritzhammer.org', detail: 'Zertifikat gültig bis 27/01/2027.', time: 'OK' },
+    { level: 'info', badge: 'Info', title: 'Docker läuft stabil, 14 von 14 Containern gesund', meta: 'Docker-Host, 0 Neustarts', detail: 'Alle Stacks laufen ohne Fehler.', time: 'Live' }
+  ]
+};
+
+function clone(o) { return JSON.parse(JSON.stringify(o)); }
+var testScenarios = { warn: clone(demoData), crit: clone(demoData) };
+(function () {
+  var w = testScenarios.warn;
+  w.verdict = { level: 'warn', text: 'Bitte prüfen: Auslastung und Zertifikat auffällig.' };
+  w.executive_summary[3] = { id: 'ssl-status', value: '14 Tage', source: 'Live TLS', status: 'warn', sub: 'info.moritzhammer.org läuft bald ab', details: ['info.moritzhammer.org: noch 14 Tage'] };
+  w.infrastructure.gauges[0] = { id: 'cpu', value: 78, unit: '%', status: 'warn', detail: '8 vCPU, Load 5.40', threshold: 'Normal unter 70 %, erhöht ab 70 %, kritisch über 85 %', extra: ['Immich indiziert gerade Fotos'] };
+  w.infrastructure.gauges[1] = { id: 'ram', value: 83, unit: '%', status: 'warn', detail: '26.5 / 32.0 GB belegt', threshold: 'Normal unter 75 %, erhöht ab 75 %, kritisch über 90 %', extra: ['Verfügbar: 5.5 GB'] };
+  w.incidents.unshift({ level: 'warn', badge: 'Warnung', title: 'CPU-Last erhöht (78 %)', meta: 'Docker-Host, Load 5.40', detail: 'Immich indiziert gerade Fotos.', time: 'Aktiv' });
+
+  var c = testScenarios.crit;
+  c.verdict = { level: 'crit', text: 'Eingriff nötig: Immich und Paperless-ngx sind offline.' };
+  c.executive_summary[0] = { id: 'services-online', value: '4 / 6', source: 'Uptime Kuma', status: 'crit', sub: '2 Dienste offline', details: ['Immich: HTTP 502', 'Paperless-ngx: Zeitüberschreitung'] };
+  c.executive_summary[2] = { id: 'containers-healthy', value: '12 / 14', source: 'Docker', status: 'crit', sub: '2 Container nicht gesund', details: ['Nicht gesund: immich_server, paperless_webserver'] };
+  c.critical_services[1].online = false; c.critical_services[1].latency = 'HTTP 502';
+  c.critical_services[2].online = false; c.critical_services[2].latency = 'Zeitüberschreitung';
+  c.infrastructure.gauges[0] = { id: 'cpu', value: 92, unit: '%', status: 'crit', detail: '8 vCPU, Load 9.85', threshold: 'Normal unter 70 %, erhöht ab 70 %, kritisch über 85 %', extra: ['Kritische Auslastung'] };
+  c.container_health = { available: true, source: 'Docker Engine', healthy: 12, unhealthy: 2, total: 14, restarts: 5, top_restarts: [{ name: 'immich_server', count: 3, reason: 'Healthcheck fehlgeschlagen' }, { name: 'paperless_webserver', count: 2, reason: 'OOMKilled: Speicherlimit überschritten' }] };
+  c.containers[1].health = 'unhealthy'; c.containers[1].restarts = 3;
+  c.containers[2].health = 'unhealthy'; c.containers[2].restarts = 2; c.containers[2].oom_killed = true;
+  c.incidents = [
+    { level: 'crit', badge: 'Kritisch', title: 'Immich offline (HTTP 502)', meta: 'http://192.168.178.90:2283', detail: 'Container immich_server ist nicht gesund. Logs in Dozzle prüfen.', time: 'Aktiv' },
+    { level: 'crit', badge: 'Kritisch', title: 'Paperless-ngx offline (Zeitüberschreitung)', meta: 'http://192.168.178.90:8000', detail: 'Container paperless_webserver wurde wegen Speicherlimit beendet.', time: 'Aktiv' },
+    { level: 'crit', badge: 'Kritisch', title: 'CPU-Last kritisch (92 %)', meta: 'Docker-Host, Load 9.85', detail: 'Prozesse in Beszel prüfen.', time: 'Aktiv' }
+  ];
+})();
+
+function setSimMode(mode) {
+  state.simMode = testScenarios[mode] ? mode : 'live';
+  $$('[data-sim]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-sim') === state.simMode)); });
+  if (state.simMode === 'live') {
+    fetchLive(true);
+  } else {
+    setConnState('test');
+    renderPayload(testScenarios[state.simMode]);
+  }
+}
+
+function fetchLive(userTriggered) {
+  if (state.simMode !== 'live') return Promise.resolve();
+  return fetch('/api/status', { cache: 'no-store' }).then(function (r) {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }).then(function (data) {
+    if (state.simMode !== 'live') return;
+    var wasDown = state.everConnected && !state.liveConnected;
+    state.liveConnected = true;
+    state.everConnected = true;
+    state.failNotified = false;
+    if (data.poll_interval_sec && data.poll_interval_sec >= 3) state.pollEverySec = Math.min(state.pollEverySec, data.poll_interval_sec);
+    setConnState('live');
+    renderPayload(data);
+    if (wasDown) toast('Wieder verbunden.', 'ok');
+  }).catch(function (err) {
+    if (state.simMode !== 'live') return;
+    state.liveConnected = false;
+    setConnState('demo');
+    if (!state.lastPayload || !state.everConnected) renderPayload(demoData);
+    if (!state.failNotified) {
+      state.failNotified = true;
+      toast('Server nicht erreichbar (' + (err && err.message ? err.message : 'Netzwerk') + ').', 'error');
+    }
+  });
+}
+
+// ─── START ───
+(function init() {
+  var p = readPrefs();
+  applyTheme(p.theme);
+  applyView(p.view);
+  applyEmbedMode(p.embed);
+  updatePrefSummary();
+  syncFullscreenButtons();
+  route(true);
+  fetchLive(false);
+  setInterval(function () { if (!document.hidden) fetchLive(false); }, state.pollEverySec * 1000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) fetchLive(false); });
 })();

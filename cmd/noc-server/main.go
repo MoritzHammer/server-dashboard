@@ -1134,7 +1134,7 @@ func collectDocker(socketPath, hostIP string) DockerSnapshot {
 			snap.Restarts += rc
 			reason := fmt.Sprintf("Status: %s", item.sum.Status)
 			if oom {
-				reason = "OOMKilled · Speicherlimit überschritten"
+				reason = "OOMKilled: Speicherlimit überschritten"
 			} else if healthStatus == "unhealthy" {
 				reason = "Healthcheck fehlgeschlagen"
 			}
@@ -1726,8 +1726,8 @@ func probeService(def ServiceDef, dockerSnap DockerSnapshot, kumaSnap KumaSnapsh
 						st.Latency = "OK"
 					}
 				} else {
-					st.Latency = "OFFLINE"
-					st.Error = "Uptime Kuma meldet OFFLINE"
+					st.Latency = "Offline"
+					st.Error = "Uptime Kuma meldet offline"
 				}
 				return st
 			}
@@ -1739,7 +1739,7 @@ func probeService(def ServiceDef, dockerSnap DockerSnapshot, kumaSnap KumaSnapsh
 		kw := strings.ToLower(strings.TrimPrefix(target, "docker://"))
 		if !dockerSnap.Available {
 			st.Online = false
-			st.Latency = "NO SOCK"
+			st.Latency = "Kein Socket"
 			st.Error = "Docker Socket nicht verfügbar"
 			return st
 		}
@@ -1755,12 +1755,12 @@ func probeService(def ServiceDef, dockerSnap DockerSnapshot, kumaSnap KumaSnapsh
 		}
 		st.Online = foundRunning && !foundUnhealthy
 		if st.Online {
-			st.Latency = "RUNNING"
+			st.Latency = "Läuft"
 		} else if foundUnhealthy {
-			st.Latency = "UNHEALTHY"
+			st.Latency = "Nicht gesund"
 			st.Error = "Container Healthcheck fehlgeschlagen"
 		} else {
-			st.Latency = "STOPPED"
+			st.Latency = "Gestoppt"
 			st.Error = "Container läuft nicht"
 		}
 		return st
@@ -1773,7 +1773,7 @@ func probeService(def ServiceDef, dockerSnap DockerSnapshot, kumaSnap KumaSnapsh
 		dur := time.Since(start)
 		if err != nil {
 			st.Online = false
-			st.Latency = "TIMEOUT"
+			st.Latency = "Zeitüberschreitung"
 			st.Error = err.Error()
 			return st
 		}
@@ -1798,7 +1798,7 @@ func probeService(def ServiceDef, dockerSnap DockerSnapshot, kumaSnap KumaSnapsh
 	dur := time.Since(start)
 	if err != nil {
 		st.Online = false
-		st.Latency = "TIMEOUT"
+		st.Latency = "Zeitüberschreitung"
 		st.Error = "Nicht erreichbar"
 		return st
 	}
@@ -1875,7 +1875,7 @@ func checkSSLDomain(domain string) SSLCheckResult {
 		DaysLeft: days,
 		Valid:    days >= 0,
 		Issuer:   issuer,
-		NotAfter: leaf.NotAfter.Format("02.01.2006"),
+		NotAfter: leaf.NotAfter.Format("02/01/2006"),
 	}
 }
 
@@ -1928,22 +1928,22 @@ func (lc *LiveCollector) seedInitial() {
 		HostIP:          lc.cfg.HostIP,
 		UptimeHuman:     sys.uptimeStr,
 		Sources:         []string{"Host /proc"},
-		Verdict:         VerdictInfo{Level: "ok", Text: "LIVE-SYNC LÄUFT · PRÜFE DIENSTE…"},
+		Verdict:         VerdictInfo{Level: "ok", Text: "Erste Abfrage läuft, Dienste werden geprüft …"},
 		ExecutiveSummary: []ExecStat{
 			{ID: "services-online", Label: "Dienste online", Value: fmt.Sprintf("%d / %d", len(svcs), len(svcs)), Source: "Live-Probe", Status: "ok", Sub: "Prüfe Dienste…", Details: []string{"Erster Live-Check läuft…"}},
-			{ID: "hosts-online", Label: "Hosts online", Value: "1 / 1", Source: "Host-Check", Status: "ok", Sub: fmt.Sprintf("%s · Uptime %s", nonEmpty(sys.hostName, lc.cfg.HostIP), sys.uptimeStr), Details: []string{"Host erreichbar"}},
+			{ID: "hosts-online", Label: "Hosts online", Value: "1 / 1", Source: "Host-Check", Status: "ok", Sub: fmt.Sprintf("%s, Uptime %s", nonEmpty(sys.hostName, lc.cfg.HostIP), sys.uptimeStr), Details: []string{"Host erreichbar"}},
 			{ID: "containers-healthy", Label: "Container healthy", Value: "– / –", Source: "Docker", Status: "ok", Sub: "Lese Docker Engine…", Details: []string{"Initialisiere Docker Socket…"}},
 			{ID: "ssl-status", Label: "SSL-Zertifikate", Value: "OK", Source: "Live TLS", Status: "ok", Sub: "Prüfe Zertifikate…", Details: []string{"TLS-Check läuft…"}},
 		},
 		CriticalServices: svcs,
 		Infrastructure: InfraStatus{
-			Source:     fmt.Sprintf("Live /proc · Host %s", nonEmpty(sys.hostName, lc.cfg.HostIP)),
+			Source:     fmt.Sprintf("Live /proc, Host %s", nonEmpty(sys.hostName, lc.cfg.HostIP)),
 			CPUHistory: sys.cpuHistory,
 			RAMHistory: sys.ramHistory,
 			Gauges: []GaugeStatus{
-				{ID: "cpu", Label: "CPU-Last", Value: sys.cpuPct, Unit: "%", Status: cpuSt, StateTag: cpuTag, Detail: fmt.Sprintf("%d vCPU · Load %s", sys.cores, sys.load1), Threshold: "Grün < 70 % · Gelb 70–85 % · Rot > 85 %", Extra: []string{fmt.Sprintf("Load 1m / 5m / 15m: %s · %s · %s", sys.load1, sys.load5, sys.load15)}},
-				{ID: "ram", Label: "Arbeitsspeicher", Value: sys.mem.pct, Unit: "%", Status: ramSt, StateTag: ramTag, Detail: fmt.Sprintf("%.1f / %.1f GB belegt", sys.mem.usedGB, sys.mem.totalGB), Threshold: "Grün < 75 % · Gelb 75–90 % · Rot > 90 %", Extra: []string{fmt.Sprintf("Verfügbar: %.1f GB · Cache: %.1f GB", sys.mem.availGB, sys.mem.cachedGB)}},
-				{ID: "disk", Label: "Datenträger", Value: sys.disk.pct, Unit: "%", Status: diskSt, StateTag: diskTag, Detail: diskDetailStr, Threshold: "Grün < 80 % · Gelb 80–90 % · Rot > 90 %", Extra: []string{fmt.Sprintf("Frei: %.1f GB · Mount: %s", sys.disk.freeGB, sys.disk.mount)}},
+				{ID: "cpu", Label: "CPU-Last", Value: sys.cpuPct, Unit: "%", Status: cpuSt, StateTag: cpuTag, Detail: fmt.Sprintf("%d vCPU, Load %s", sys.cores, sys.load1), Threshold: "Normal unter 70 %, erhöht ab 70 %, kritisch über 85 %", Extra: []string{fmt.Sprintf("Load 1, 5 und 15 Min.: %s, %s, %s", sys.load1, sys.load5, sys.load15)}},
+				{ID: "ram", Label: "Arbeitsspeicher", Value: sys.mem.pct, Unit: "%", Status: ramSt, StateTag: ramTag, Detail: fmt.Sprintf("%.1f / %.1f GB belegt", sys.mem.usedGB, sys.mem.totalGB), Threshold: "Normal unter 75 %, erhöht ab 75 %, kritisch über 90 %", Extra: []string{fmt.Sprintf("Verfügbar: %.1f GB, Cache: %.1f GB", sys.mem.availGB, sys.mem.cachedGB)}},
+				{ID: "disk", Label: "Datenträger", Value: sys.disk.pct, Unit: "%", Status: diskSt, StateTag: diskTag, Detail: diskDetailStr, Threshold: "Normal unter 80 %, erhöht ab 80 %, kritisch über 90 %", Extra: []string{fmt.Sprintf("Frei: %.1f GB, Mount: %s", sys.disk.freeGB, sys.disk.mount)}},
 			},
 			Network: sys.net,
 		},
@@ -1962,7 +1962,7 @@ func (lc *LiveCollector) seedInitial() {
 			DozzleURL:      lc.cfg.DozzleURL,
 		},
 		Incidents: []IncidentItem{
-			{Level: "info", Badge: "SYNC", Title: "Initialer Live-Check läuft…", Meta: "Docker Engine · Dienste · TLS · WUD", Detail: "Erste vollständige Live-Abfrage dauert 1–2 Sekunden.", Time: "JETZT"},
+			{Level: "info", Badge: "Info", Title: "Initialer Live-Check läuft…", Meta: "Docker Engine, Dienste, TLS, WUD", Detail: "Erste vollständige Live-Abfrage dauert 1–2 Sekunden.", Time: "Jetzt"},
 		},
 	}
 }
@@ -2002,7 +2002,7 @@ func (lc *LiveCollector) Latest() DashboardPayload {
 		gauges[0].Value = sys.cpuPct
 		gauges[0].Status = cpuSt
 		gauges[0].StateTag = cpuTag
-		gauges[0].Detail = fmt.Sprintf("%d vCPU · Load %s", sys.cores, sys.load1)
+		gauges[0].Detail = fmt.Sprintf("%d vCPU, Load %s", sys.cores, sys.load1)
 		ramSt, ramTag := thresholdState(sys.mem.pct, 75, 90)
 		gauges[1].Value = sys.mem.pct
 		gauges[1].Status = ramSt
@@ -2168,9 +2168,9 @@ func (lc *LiveCollector) refresh() {
 		svcTotal = kumaSnap.Total
 		svcSource = "Uptime Kuma"
 		for _, m := range kumaPub.Monitors {
-			stTxt := "ONLINE"
+			stTxt := "online"
 			if !m.Online {
-				stTxt = "OFFLINE"
+				stTxt = "offline"
 			}
 			svcDetails = append(svcDetails, fmt.Sprintf("%s: %s (%.0f ms)", m.Name, stTxt, m.LatencyMs))
 		}
@@ -2195,13 +2195,13 @@ func (lc *LiveCollector) refresh() {
 		}
 	}
 	svcStatus := "ok"
-	svcSub := "100 % Verfügbarkeit · Live geprüft"
+	svcSub := "100 % Verfügbarkeit, Live geprüft"
 	if svcTotal == 0 {
 		svcStatus = "warn"
 		svcSub = "Keine Dienste konfiguriert"
 	} else if svcOnline < svcTotal {
 		svcStatus = "crit"
-		svcSub = fmt.Sprintf("%d Dienst(e) OFFLINE", svcTotal-svcOnline)
+		svcSub = fmt.Sprintf("%d Dienst(e) offline", svcTotal-svcOnline)
 	}
 
 	hostsOnline, hostsTotal := 0, 0
@@ -2212,15 +2212,15 @@ func (lc *LiveCollector) refresh() {
 		hostsTotal = beszelSnap.Total
 		hostSource = "Beszel"
 		for _, h := range beszelSnap.Hosts {
-			hostDetails = append(hostDetails, fmt.Sprintf("%s (%s): CPU %.0f%% · RAM %.0f%% · Disk %.0f%%", h.Name, strings.ToUpper(h.Status), h.CPU, h.Mem, h.Disk))
+			hostDetails = append(hostDetails, fmt.Sprintf("%s (%s): CPU %.0f%%, RAM %.0f%%, Disk %.0f%%", h.Name, h.Status, h.CPU, h.Mem, h.Disk))
 			if h.Status != "up" {
 				incidents = append(incidents, IncidentItem{
 					Level:  "crit",
-					Badge:  "KRITISCH",
-					Title:  fmt.Sprintf("Host offline · %s", h.Name),
-					Meta:   fmt.Sprintf("Beszel · Status: %s (%s)", h.Status, h.Host),
+					Badge:  "Kritisch",
+					Title:  fmt.Sprintf("Host offline: %s", h.Name),
+					Meta:   fmt.Sprintf("Beszel, Status: %s (%s)", h.Status, h.Host),
 					Detail: "Beszel meldet keinen aktiven Agent-Heartbeat. Erreichbarkeit und Stromversorgung prüfen.",
-					Time:   "AKTIV",
+					Time:   "Aktiv",
 					Rank:   1,
 				})
 			}
@@ -2235,23 +2235,23 @@ func (lc *LiveCollector) refresh() {
 			hostsTotal++
 			if h.online {
 				hostsOnline++
-				hostDetails = append(hostDetails, fmt.Sprintf("✓ %s (%s · Uptime %s)", h.name, h.detail, sys.uptimeStr))
+				hostDetails = append(hostDetails, fmt.Sprintf("✓ %s (%s, Uptime %s)", h.name, h.detail, sys.uptimeStr))
 			} else {
 				hostDetails = append(hostDetails, fmt.Sprintf("✕ %s (%s)", h.name, h.detail))
 				incidents = append(incidents, IncidentItem{
 					Level:  "crit",
-					Badge:  "KRITISCH",
-					Title:  fmt.Sprintf("Host offline · %s", h.name),
-					Meta:   fmt.Sprintf("Host-Check · %s", h.detail),
+					Badge:  "Kritisch",
+					Title:  fmt.Sprintf("Host offline: %s", h.name),
+					Meta:   fmt.Sprintf("Host-Check, %s", h.detail),
 					Detail: "Host antwortet nicht auf den Live-Netzwerkcheck.",
-					Time:   "AKTIV",
+					Time:   "Aktiv",
 					Rank:   1,
 				})
 			}
 		}
 	}
 	hostStatus := "ok"
-	hostSub := fmt.Sprintf("%s · Uptime %s", hostName, sys.uptimeStr)
+	hostSub := fmt.Sprintf("%s, Uptime %s", hostName, sys.uptimeStr)
 	if hostsOnline < hostsTotal {
 		hostStatus = "crit"
 		hostSub = fmt.Sprintf("%d Host(s) nicht erreichbar", hostsTotal-hostsOnline)
@@ -2265,10 +2265,10 @@ func (lc *LiveCollector) refresh() {
 		cntValue = fmt.Sprintf("%d / %d", dockerSnap.Healthy, dockerSnap.Total)
 		if dockerSnap.Unhealthy > 0 {
 			cntStatus = "crit"
-			cntSub = fmt.Sprintf("%d Container UNHEALTHY / gestoppt", dockerSnap.Unhealthy)
+			cntSub = fmt.Sprintf("%d Container nicht gesund oder gestoppt", dockerSnap.Unhealthy)
 		} else {
 			cntStatus = "ok"
-			cntSub = fmt.Sprintf("%d laufende Container · 0 unhealthy", dockerSnap.Healthy)
+			cntSub = fmt.Sprintf("%d laufende Container, 0 unhealthy", dockerSnap.Healthy)
 		}
 		cntDetails = append(cntDetails,
 			fmt.Sprintf("Healthy / Laufend: %d", dockerSnap.Healthy),
@@ -2299,7 +2299,7 @@ func (lc *LiveCollector) refresh() {
 			sslFailed = r.Domain
 			sslDetails = append(sslDetails, fmt.Sprintf("✕ %s: %s", r.Domain, r.ErrText))
 		} else {
-			sslDetails = append(sslDetails, fmt.Sprintf("✓ %s: noch %d Tage (bis %s · %s)", r.Domain, r.DaysLeft, r.NotAfter, r.Issuer))
+			sslDetails = append(sslDetails, fmt.Sprintf("✓ %s: noch %d Tage (bis %s, %s)", r.Domain, r.DaysLeft, r.NotAfter, r.Issuer))
 			if r.DaysLeft < minSSL {
 				minSSL = r.DaysLeft
 				minSSLDom = r.Domain
@@ -2308,40 +2308,40 @@ func (lc *LiveCollector) refresh() {
 	}
 
 	if sslFailed != "" {
-		sslValue = "FEHLER"
+		sslValue = "Fehler"
 		sslStatus = "crit"
 		sslSub = fmt.Sprintf("TLS-Fehler bei %s", sslFailed)
 		incidents = append(incidents, IncidentItem{
 			Level:  "crit",
-			Badge:  "KRITISCH",
-			Title:  fmt.Sprintf("SSL/TLS-Prüfung fehlgeschlagen · %s", sslFailed),
-			Meta:   "Live TLS · Port 443 oder Zertifikat fehlerhaft",
+			Badge:  "Kritisch",
+			Title:  fmt.Sprintf("TLS-Prüfung fehlgeschlagen: %s", sslFailed),
+			Meta:   "Live TLS, Port 443 oder Zertifikat fehlerhaft",
 			Detail: "Prüfe Nginx Proxy Manager SSL-Zertifikate und Cloudflare DNS/Proxy-Einstellungen.",
-			Time:   "AKTIV",
+			Time:   "Aktiv",
 			Rank:   2,
 		})
 	} else if minSSL < 9999 {
-		sslSub = fmt.Sprintf("Min. %d Tage · %s", minSSL, minSSLDom)
+		sslSub = fmt.Sprintf("Min. %d Tage, %s", minSSL, minSSLDom)
 		if minSSL < 7 {
-			sslValue = fmt.Sprintf("%d TAGE", minSSL)
+			sslValue = fmt.Sprintf("%d Tage", minSSL)
 			sslStatus = "crit"
 			incidents = append(incidents, IncidentItem{
 				Level:  "crit",
-				Badge:  "KRITISCH",
-				Title:  fmt.Sprintf("SSL läuft in %d Tagen ab · %s", minSSL, minSSLDom),
-				Meta:   sslSource + " · Sofortige Erneuerung erforderlich",
+				Badge:  "Kritisch",
+				Title:  fmt.Sprintf("Zertifikat für %[2]s läuft in %[1]d Tagen ab", minSSL, minSSLDom),
+				Meta:   sslSource + ", Sofortige Erneuerung erforderlich",
 				Detail: "Zertifikat im Nginx Proxy Manager manuell erneuern und Let's Encrypt Logs prüfen.",
 				Time:   fmt.Sprintf("%dd Rest", minSSL),
 				Rank:   2,
 			})
 		} else if minSSL <= 21 {
-			sslValue = fmt.Sprintf("%d TAGE", minSSL)
+			sslValue = fmt.Sprintf("%d Tage", minSSL)
 			sslStatus = "warn"
 			incidents = append(incidents, IncidentItem{
 				Level:  "warn",
-				Badge:  "WARNUNG",
-				Title:  fmt.Sprintf("SSL läuft in %d Tagen ab · %s", minSSL, minSSLDom),
-				Meta:   sslSource + " · Auto-Renewal beobachten",
+				Badge:  "Warnung",
+				Title:  fmt.Sprintf("Zertifikat für %[2]s läuft in %[1]d Tagen ab", minSSL, minSSLDom),
+				Meta:   sslSource + ", Auto-Renewal beobachten",
 				Detail: "Zertifikat befindet sich im Erneuerungsfenster von Let's Encrypt.",
 				Time:   fmt.Sprintf("%dd Rest", minSSL),
 				Rank:   5,
@@ -2356,11 +2356,11 @@ func (lc *LiveCollector) refresh() {
 			critOffCount++
 			incidents = append(incidents, IncidentItem{
 				Level:  "crit",
-				Badge:  "KRITISCH",
-				Title:  fmt.Sprintf("%s OFFLINE (%s)", s.Name, s.Latency),
-				Meta:   fmt.Sprintf("Ziel: %s · %s", s.Target, s.Error),
+				Badge:  "Kritisch",
+				Title:  fmt.Sprintf("%s offline (%s)", s.Name, s.Latency),
+				Meta:   fmt.Sprintf("Ziel: %s, %s", s.Target, s.Error),
 				Detail: fmt.Sprintf("Container-Status: %s. Prüfe Logs in Dozzle oder Portainer.", nonEmpty(s.ContainerStatus, "nicht zugeordnet")),
-				Time:   "AKTIV",
+				Time:   "Aktiv",
 				Rank:   1,
 			})
 		}
@@ -2372,39 +2372,39 @@ func (lc *LiveCollector) refresh() {
 	diskSt, diskTag := thresholdState(sys.disk.pct, 80, 90)
 
 	if cpuSt == "crit" {
-		incidents = append(incidents, IncidentItem{Level: "crit", Badge: "KRITISCH", Title: fmt.Sprintf("CPU-Last kritisch (%.0f %%)", sys.cpuPct), Meta: fmt.Sprintf("Host %s · Load %s", hostName, sys.load1), Detail: fmt.Sprintf("Load Average: %s / %s / %s auf %d vCPUs.", sys.load1, sys.load5, sys.load15, sys.cores), Time: "AKTIV", Rank: 2})
+		incidents = append(incidents, IncidentItem{Level: "crit", Badge: "Kritisch", Title: fmt.Sprintf("CPU-Last kritisch (%.0f %%)", sys.cpuPct), Meta: fmt.Sprintf("Host %s, Load %s", hostName, sys.load1), Detail: fmt.Sprintf("Load Average: %s / %s / %s auf %d vCPUs.", sys.load1, sys.load5, sys.load15, sys.cores), Time: "Aktiv", Rank: 2})
 	} else if cpuSt == "warn" {
-		incidents = append(incidents, IncidentItem{Level: "warn", Badge: "WARNUNG", Title: fmt.Sprintf("CPU-Last erhöht (%.0f %%)", sys.cpuPct), Meta: fmt.Sprintf("Host %s · Load %s", hostName, sys.load1), Detail: fmt.Sprintf("Load Average: %s / %s / %s auf %d vCPUs.", sys.load1, sys.load5, sys.load15, sys.cores), Time: "AKTIV", Rank: 4})
+		incidents = append(incidents, IncidentItem{Level: "warn", Badge: "Warnung", Title: fmt.Sprintf("CPU-Last erhöht (%.0f %%)", sys.cpuPct), Meta: fmt.Sprintf("Host %s, Load %s", hostName, sys.load1), Detail: fmt.Sprintf("Load Average: %s / %s / %s auf %d vCPUs.", sys.load1, sys.load5, sys.load15, sys.cores), Time: "Aktiv", Rank: 4})
 	}
 	if ramSt == "crit" {
-		incidents = append(incidents, IncidentItem{Level: "crit", Badge: "KRITISCH", Title: fmt.Sprintf("Arbeitsspeicher kritisch (%.0f %%)", sys.mem.pct), Meta: fmt.Sprintf("%.1f / %.1f GB belegt", sys.mem.usedGB, sys.mem.totalGB), Detail: fmt.Sprintf("Verfügbar: %.1f GB · Buffers/Cache: %.1f GB.", sys.mem.availGB, sys.mem.cachedGB), Time: "AKTIV", Rank: 2})
+		incidents = append(incidents, IncidentItem{Level: "crit", Badge: "Kritisch", Title: fmt.Sprintf("Arbeitsspeicher kritisch (%.0f %%)", sys.mem.pct), Meta: fmt.Sprintf("%.1f / %.1f GB belegt", sys.mem.usedGB, sys.mem.totalGB), Detail: fmt.Sprintf("Verfügbar: %.1f GB, Buffers/Cache: %.1f GB.", sys.mem.availGB, sys.mem.cachedGB), Time: "Aktiv", Rank: 2})
 	} else if ramSt == "warn" {
-		incidents = append(incidents, IncidentItem{Level: "warn", Badge: "WARNUNG", Title: fmt.Sprintf("Arbeitsspeicher erhöht (%.0f %%)", sys.mem.pct), Meta: fmt.Sprintf("%.1f / %.1f GB belegt", sys.mem.usedGB, sys.mem.totalGB), Detail: fmt.Sprintf("Verfügbar: %.1f GB · Buffers/Cache: %.1f GB.", sys.mem.availGB, sys.mem.cachedGB), Time: "AKTIV", Rank: 4})
+		incidents = append(incidents, IncidentItem{Level: "warn", Badge: "Warnung", Title: fmt.Sprintf("Arbeitsspeicher erhöht (%.0f %%)", sys.mem.pct), Meta: fmt.Sprintf("%.1f / %.1f GB belegt", sys.mem.usedGB, sys.mem.totalGB), Detail: fmt.Sprintf("Verfügbar: %.1f GB, Buffers/Cache: %.1f GB.", sys.mem.availGB, sys.mem.cachedGB), Time: "Aktiv", Rank: 4})
 	}
 	if diskSt == "crit" {
-		incidents = append(incidents, IncidentItem{Level: "crit", Badge: "KRITISCH", Title: fmt.Sprintf("Datenträger kritisch voll (%.0f %%)", sys.disk.pct), Meta: fmt.Sprintf("%.0f / %.0f GB belegt", sys.disk.usedGB, sys.disk.totalGB), Detail: fmt.Sprintf("Nur noch %.1f GB frei auf %s. Docker Images (`docker system prune`) oder Immich/Backup-Storage prüfen.", sys.disk.freeGB, sys.disk.mount), Time: "AKTIV", Rank: 2})
+		incidents = append(incidents, IncidentItem{Level: "crit", Badge: "Kritisch", Title: fmt.Sprintf("Datenträger kritisch voll (%.0f %%)", sys.disk.pct), Meta: fmt.Sprintf("%.0f / %.0f GB belegt", sys.disk.usedGB, sys.disk.totalGB), Detail: fmt.Sprintf("Nur noch %.1f GB frei auf %s. Docker Images (`docker system prune`) oder Immich/Backup-Storage prüfen.", sys.disk.freeGB, sys.disk.mount), Time: "Aktiv", Rank: 2})
 	} else if diskSt == "warn" {
-		incidents = append(incidents, IncidentItem{Level: "warn", Badge: "WARNUNG", Title: fmt.Sprintf("Datenträger über Warnschwelle (%.0f %%)", sys.disk.pct), Meta: fmt.Sprintf("%.0f / %.0f GB belegt", sys.disk.usedGB, sys.disk.totalGB), Detail: fmt.Sprintf("Freier Speicher: %.1f GB auf %s.", sys.disk.freeGB, sys.disk.mount), Time: "AKTIV", Rank: 4})
+		incidents = append(incidents, IncidentItem{Level: "warn", Badge: "Warnung", Title: fmt.Sprintf("Datenträger über Warnschwelle (%.0f %%)", sys.disk.pct), Meta: fmt.Sprintf("%.0f / %.0f GB belegt", sys.disk.usedGB, sys.disk.totalGB), Detail: fmt.Sprintf("Freier Speicher: %.1f GB auf %s.", sys.disk.freeGB, sys.disk.mount), Time: "Aktiv", Rank: 4})
 	}
 
 	// ─── CONTAINER & WUD INCIDENTS ───
 	for _, uname := range dockerSnap.UnhealthyNames {
 		incidents = append(incidents, IncidentItem{
 			Level:  "crit",
-			Badge:  "KRITISCH",
+			Badge:  "Kritisch",
 			Title:  fmt.Sprintf("Container unhealthy: %s", uname),
-			Meta:   "Docker Engine · Healthcheck fehlgeschlagen oder abgestürzt",
-			Detail: "Container im Reiter Live-Telemetrie oder über Dozzle prüfen.",
-			Time:   "AKTIV",
+			Meta:   "Docker Engine, Healthcheck fehlgeschlagen oder abgestürzt",
+			Detail: "Container unter „Verlauf“ oder in Dozzle prüfen.",
+			Time:   "Aktiv",
 			Rank:   2,
 		})
 	}
 	for _, r := range dockerSnap.TopRestarts {
 		incidents = append(incidents, IncidentItem{
 			Level:  "warn",
-			Badge:  "WARNUNG",
-			Title:  fmt.Sprintf("%s restart x%d", r.Name, r.Count),
-			Meta:   fmt.Sprintf("Docker Engine · %s", r.Reason),
+			Badge:  "Warnung",
+			Title:  fmt.Sprintf("%s: %d Neustarts", r.Name, r.Count),
+			Meta:   fmt.Sprintf("Docker Engine, %s", r.Reason),
 			Detail: fmt.Sprintf("Aktueller Zustand: %s. Neustarts über Dozzle-Logs analysieren.", r.State),
 			Time:   "Container",
 			Rank:   5,
@@ -2417,10 +2417,10 @@ func (lc *LiveCollector) refresh() {
 		}
 		incidents = append(incidents, IncidentItem{
 			Level:  "warn",
-			Badge:  "UPDATE",
+			Badge:  "Update",
 			Title:  fmt.Sprintf("WUD: %d Container-Update(s) verfügbar", wudSnap.UpdatesAvailable),
 			Meta:   fmt.Sprintf("Betroffen: %s", strings.Join(names, ", ")),
-			Detail: "Öffne den Reiter WUD Updates für Version-Diffs und DB-Backup-Hinweise.",
+			Detail: "Unter „Updates“ stehen Versionen und Hinweise zur Sicherung.",
 			Time:   "WUD",
 			Rank:   6,
 		})
@@ -2430,10 +2430,10 @@ func (lc *LiveCollector) refresh() {
 		if minSSL < 9999 && minSSL > 21 {
 			incidents = append(incidents, IncidentItem{
 				Level:  "info",
-				Badge:  "INFO",
+				Badge:  "Info",
 				Title:  fmt.Sprintf("SSL-Zertifikate gültig (noch %d Tage)", minSSL),
-				Meta:   fmt.Sprintf("%s · Kürzeste Laufzeit: %s", sslSource, minSSLDom),
-				Detail: strings.Join(sslDetails, " · "),
+				Meta:   fmt.Sprintf("%s, Kürzeste Laufzeit: %s", sslSource, minSSLDom),
+				Detail: strings.Join(sslDetails, ", "),
 				Time:   "OK",
 				Rank:   8,
 			})
@@ -2441,32 +2441,32 @@ func (lc *LiveCollector) refresh() {
 		if wudSnap.Available && wudSnap.UpdatesAvailable == 0 {
 			incidents = append(incidents, IncidentItem{
 				Level:  "info",
-				Badge:  "INFO",
+				Badge:  "Info",
 				Title:  fmt.Sprintf("WUD: Alle %d überwachten Container aktuell", wudSnap.TotalWatched),
-				Meta:   "What's Up Docker · Keine ausstehenden Image-Updates",
+				Meta:   "What's Up Docker, Keine ausstehenden Image-Updates",
 				Detail: "Letzter Live-Abgleich über WUD API erfolgreich.",
-				Time:   "AKTUELL",
+				Time:   "Aktuell",
 				Rank:   8,
 			})
 		}
 		if dockerSnap.Available {
 			incidents = append(incidents, IncidentItem{
 				Level:  "info",
-				Badge:  "INFO",
-				Title:  fmt.Sprintf("Docker Engine stabil · %d / %d Container healthy", dockerSnap.Healthy, dockerSnap.Total),
-				Meta:   fmt.Sprintf("Host %s · %d Neustarts registriert", hostName, dockerSnap.Restarts),
-				Detail: "Alle Container-Details und Stacks findest du live im Reiter Live-Telemetrie.",
-				Time:   "LIVE",
+				Badge:  "Info",
+				Title:  fmt.Sprintf("Docker läuft stabil, %d von %d Containern gesund", dockerSnap.Healthy, dockerSnap.Total),
+				Meta:   fmt.Sprintf("Host %s, %d Neustarts registriert", hostName, dockerSnap.Restarts),
+				Detail: "Alle Container und Stacks stehen unter „Verlauf“.",
+				Time:   "Live",
 				Rank:   9,
 			})
 		}
 		incidents = append(incidents, IncidentItem{
 			Level:  "info",
-			Badge:  "INFO",
-			Title:  fmt.Sprintf("Host %s online · Uptime %s", hostName, sys.uptimeStr),
-			Meta:   fmt.Sprintf("Aktive Quellen: %s", strings.Join(sources, " · ")),
-			Detail: fmt.Sprintf("Load Average: %s / %s / %s · RAM %.1f/%.1f GB · RX %.2f GB / TX %.2f GB.", sys.load1, sys.load5, sys.load15, sys.mem.usedGB, sys.mem.totalGB, sys.net.RxTotalGB, sys.net.TxTotalGB),
-			Time:   "SYNC",
+			Badge:  "Info",
+			Title:  fmt.Sprintf("Host %s online seit %s", hostName, sys.uptimeStr),
+			Meta:   fmt.Sprintf("Aktive Quellen: %s", strings.Join(sources, ", ")),
+			Detail: fmt.Sprintf("Load Average: %s / %s / %s, RAM %.1f/%.1f GB, RX %.2f GB / TX %.2f GB.", sys.load1, sys.load5, sys.load15, sys.mem.usedGB, sys.mem.totalGB, sys.net.RxTotalGB, sys.net.TxTotalGB),
+			Time:   "Live",
 			Rank:   10,
 		})
 	}
@@ -2479,19 +2479,19 @@ func (lc *LiveCollector) refresh() {
 	}
 
 	// ─── GLOBAL EXECUTIVE VERDICT ───
-	verdict := VerdictInfo{Level: "ok", Text: "ALLE SYSTEME NOMINAL · KEIN EINGRIFF ERFORDERLICH"}
+	verdict := VerdictInfo{Level: "ok", Text: "Alles in Ordnung. Kein Eingriff nötig."}
 	hasCrit := critOffCount > 0 || svcStatus == "crit" || hostStatus == "crit" || cntStatus == "crit" || sslStatus == "crit" || cpuSt == "crit" || ramSt == "crit" || diskSt == "crit"
 	hasWarn := svcStatus == "warn" || hostStatus == "warn" || sslStatus == "warn" || cpuSt == "warn" || ramSt == "warn" || diskSt == "warn" || dockerSnap.Restarts > 0
 
 	if hasCrit {
-		verdict = VerdictInfo{Level: "crit", Text: "EINGRIFF ERFORDERLICH · KRITISCHE STÖRUNG ERKANNT"}
+		verdict = VerdictInfo{Level: "crit", Text: "Eingriff nötig: kritische Störung erkannt."}
 		if critOffCount > 0 {
-			verdict.Text = fmt.Sprintf("EINGRIFF ERFORDERLICH · %d KRITISCHER DIENST OFFLINE", critOffCount)
+			verdict.Text = fmt.Sprintf("Eingriff nötig: %d kritische(r) Dienst(e) offline.", critOffCount)
 		} else if dockerSnap.Unhealthy > 0 {
-			verdict.Text = fmt.Sprintf("EINGRIFF ERFORDERLICH · %d CONTAINER UNHEALTHY", dockerSnap.Unhealthy)
+			verdict.Text = fmt.Sprintf("Eingriff nötig: %d Container nicht gesund.", dockerSnap.Unhealthy)
 		}
 	} else if hasWarn {
-		verdict = VerdictInfo{Level: "warn", Text: "WARNUNG AKTIV · RESSOURCEN / RESTARTS / SSL PRÜFEN"}
+		verdict = VerdictInfo{Level: "warn", Text: "Bitte prüfen: Auslastung, Neustarts oder Zertifikate auffällig."}
 	}
 
 	diskDetailStr := fmt.Sprintf("%.0f / %.0f GB", sys.disk.usedGB, sys.disk.totalGB)
@@ -2516,24 +2516,24 @@ func (lc *LiveCollector) refresh() {
 		},
 		CriticalServices: critResults,
 		Infrastructure: InfraStatus{
-			Source:     fmt.Sprintf("Live /proc · Host %s", hostName),
+			Source:     fmt.Sprintf("Live /proc, Host %s", hostName),
 			CPUHistory: sys.cpuHistory,
 			RAMHistory: sys.ramHistory,
 			Gauges: []GaugeStatus{
 				{
 					ID: "cpu", Label: "CPU-Last", Value: sys.cpuPct, Unit: "%", Status: cpuSt, StateTag: cpuTag,
-					Detail: fmt.Sprintf("%d vCPU · Load %s", sys.cores, sys.load1), Threshold: "Grün < 70 % · Gelb 70–85 % · Rot > 85 %",
-					Extra: []string{fmt.Sprintf("Load 1m / 5m / 15m: %s · %s · %s", sys.load1, sys.load5, sys.load15), fmt.Sprintf("Kerne: %d vCPUs · Uptime: %s", sys.cores, sys.uptimeStr)},
+					Detail: fmt.Sprintf("%d vCPU, Load %s", sys.cores, sys.load1), Threshold: "Normal unter 70 %, erhöht ab 70 %, kritisch über 85 %",
+					Extra: []string{fmt.Sprintf("Load 1, 5 und 15 Min.: %s, %s, %s", sys.load1, sys.load5, sys.load15), fmt.Sprintf("Kerne: %d vCPUs, Uptime: %s", sys.cores, sys.uptimeStr)},
 				},
 				{
 					ID: "ram", Label: "Arbeitsspeicher", Value: sys.mem.pct, Unit: "%", Status: ramSt, StateTag: ramTag,
-					Detail: fmt.Sprintf("%.1f / %.1f GB belegt", sys.mem.usedGB, sys.mem.totalGB), Threshold: "Grün < 75 % · Gelb 75–90 % · Rot > 90 %",
-					Extra: []string{fmt.Sprintf("Verfügbar: %.1f GB · Belegt: %.1f GB", sys.mem.availGB, sys.mem.usedGB), fmt.Sprintf("Buffers & Page-Cache: %.1f GB", sys.mem.cachedGB)},
+					Detail: fmt.Sprintf("%.1f / %.1f GB belegt", sys.mem.usedGB, sys.mem.totalGB), Threshold: "Normal unter 75 %, erhöht ab 75 %, kritisch über 90 %",
+					Extra: []string{fmt.Sprintf("Verfügbar: %.1f GB, Belegt: %.1f GB", sys.mem.availGB, sys.mem.usedGB), fmt.Sprintf("Buffers & Page-Cache: %.1f GB", sys.mem.cachedGB)},
 				},
 				{
 					ID: "disk", Label: "Datenträger", Value: sys.disk.pct, Unit: "%", Status: diskSt, StateTag: diskTag,
-					Detail: diskDetailStr, Threshold: "Grün < 80 % · Gelb 80–90 % · Rot > 90 %",
-					Extra: []string{fmt.Sprintf("Frei: %.1f GB · Mountpoint: %s", sys.disk.freeGB, sys.disk.mount), fmt.Sprintf("Belegt: %.1f GB von %.1f GB", sys.disk.usedGB, sys.disk.totalGB)},
+					Detail: diskDetailStr, Threshold: "Normal unter 80 %, erhöht ab 80 %, kritisch über 90 %",
+					Extra: []string{fmt.Sprintf("Frei: %.1f GB, Mountpoint: %s", sys.disk.freeGB, sys.disk.mount), fmt.Sprintf("Belegt: %.1f GB von %.1f GB", sys.disk.usedGB, sys.disk.totalGB)},
 				},
 			},
 			Network: sys.net,
@@ -2598,12 +2598,12 @@ func computeFrameURL(directURL string, proxyEnabled bool, rootAlias string) stri
 
 func thresholdState(val, warn, crit float64) (string, string) {
 	if val > crit {
-		return "crit", fmt.Sprintf("KRITISCH (>%.0f%%)", crit)
+		return "crit", "Kritisch"
 	}
 	if val >= warn {
-		return "warn", fmt.Sprintf("WARNUNG (%.0f–%.0f%%)", warn, crit)
+		return "warn", "Erhöht"
 	}
-	return "ok", "NOMINAL"
+	return "ok", "Normal"
 }
 
 func appendRing(s []float64, v float64, maxLen int) []float64 {

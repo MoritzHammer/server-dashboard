@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512"><title>Habits</title><rect width="512" height="512" fill="#F4F1EB"/><g data-norm="1" transform="translate(-39.38 -39.38) scale(1.1538)"><g id="habit-matrix-light">
+    <path d="M 100 100 H 244 V 144 H 144 V 244 H 100 Z" fill="#121212" />
+    <g fill="#E6231C">
+      <polygon points="268,100 312,100 268,144" />
+      <polygon points="340,100 412,100 412,116 268,260 268,228" />
+      <polygon points="412,148 412,244 336,244" />
+    </g>
+    <g fill="#FBBF00">
+      <rect x="100" y="268" width="144" height="28" rx="2" />
+      <rect x="100" y="320" width="144" height="28" rx="2" />
+      <rect x="100" y="372" width="144" height="28" rx="2" />
+    </g>
+    <path d="M 340,268 A 72,72 0 1 0 412,340 H 340 Z" fill="#0A58EA" />
+  </g></g></svg>
