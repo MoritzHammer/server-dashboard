@@ -430,11 +430,7 @@ a[href], button:not(:disabled), summary, [role="tab"] { cursor: pointer; }
 .svc-tile.is-offline { border-color: var(--red); box-shadow: inset 3px 0 0 var(--red); }
 .svc-tile.is-skeleton { display: flex; }
 .svc-icon { width: 28px; height: 28px; border-radius: var(--radius-sm); grid-row: span 2; }
-.svc-icon-fallback {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 28px; height: 28px; grid-row: span 2; border-radius: var(--radius-sm);
-  background: var(--surface-2); font-family: var(--font-display); font-weight: 900; font-size: 1rem;
-}
+.svc-icon-slot { display: inline-block; width: 28px; height: 28px; grid-row: span 2; }
 .svc-name { font-size: 0.9375rem; font-weight: 700; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .svc-cat { grid-column: 2; font-size: 0.8125rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .svc-state {
@@ -552,7 +548,7 @@ details[open] > summary .inc-end::after { transform: translateY(2px) rotate(-135
 }
 @media (hover: hover) { .link-row:hover { background: var(--surface); } .link-row:hover .link-name { color: var(--red); } }
 .link-row:focus-visible { outline-offset: -2px; }
-.link-row .svc-icon, .link-row .svc-icon-fallback { width: 36px; height: 36px; }
+.link-row .svc-icon, .link-row .svc-icon-slot { width: 36px; height: 36px; }
 .link-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .link-name { font-size: 1rem; font-weight: 700; transition: color 0.15s ease; }
 .link-sub { font-size: 0.8125rem; color: var(--muted); overflow-wrap: anywhere; }
@@ -729,7 +725,7 @@ details[open] > summary .inc-end::after { transform: translateY(2px) rotate(-135
 .more-count { flex: 0 0 auto; font-size: 0.875rem; font-weight: 700; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .more-mode { flex-wrap: wrap; }
 .more-mode-switch { margin-left: auto; }
-.more-links .svc-icon, .more-links .svc-icon-fallback { width: 24px; height: 24px; grid-row: auto; }
+.more-links .svc-icon, .more-links .svc-icon-slot { width: 24px; height: 24px; grid-row: auto; }
 
 /* ─── EINSTELLUNGEN (DESIGN.md 13.4) ─── */
 .settings-stack { display: flex; flex-direction: column; gap: 16px; max-width: 760px; }

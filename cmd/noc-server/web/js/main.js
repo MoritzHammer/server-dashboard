@@ -334,23 +334,30 @@ function ensureEmbedFramesLoaded(forceReload) {
 }
 
 // ─── SYMBOLE DER DIENSTE ───
-// Schlüsselwörter (Teilstring, klein) -> Dateiname ohne -dark/-light. Dateien unter icons/.
+// Schlüsselwörter (Teilstring, klein) -> Dateiname ohne -dark/-light.svg unter icons/.
+// Quellen: Landingpage (site/icons) und homarr-labs/dashboard-icons. Keine selbst gezeichneten Symbole.
 var SERVICE_ICON_RULES = [
-  [['immich'], 'immich', 'png'],
-  [['paperless', 'document'], 'documents', 'png'],
-  [['library', 'bibliothek'], 'library', 'png'],
-  [['authelia'], 'authelia', 'png'],
-  [['home assistant', 'homeassistant', 'haos'], 'homeassistant', 'png'],
-  [['portainer'], 'portainer', 'svg'],
-  [['proxmox'], 'proxmox', 'svg'],
-  [['nginx', 'proxy manager', 'npm'], 'npm', 'svg'],
-  [['forgejo', 'gitea'], 'forgejo', 'svg'],
-  [['wud', "what's up"], 'wud', 'svg'],
-  [['ntfy'], 'ntfy', 'svg'],
-  [['vaultwarden'], 'vaultwarden', 'svg'],
-  [['uptime kuma', 'uptime-kuma', 'kuma'], 'uptime-kuma', 'svg'],
-  [['filebrowser'], 'filebrowser', 'svg'],
-  [['info-webseite', 'infowebseite', 'website', 'info.moritzhammer'], 'info', 'svg']
+  [['immich', 'fotos'], 'immich'],
+  [['paperless', 'dokumente', 'document'], 'documents'],
+  [['library', 'bibliothek'], 'library'],
+  [['habits'], 'habits'],
+  [['startseite', 'landingpage', 'landing page'], 'startseite'],
+  [['authelia'], 'authelia'],
+  [['home assistant', 'homeassistant', 'haos'], 'homeassistant'],
+  [['portainer'], 'portainer'],
+  [['proxmox'], 'proxmox'],
+  [['nginx', 'proxy manager', 'npm'], 'npm'],
+  [['forgejo', 'gitea'], 'forgejo'],
+  [['wud', "what's up"], 'wud'],
+  [['ntfy'], 'ntfy'],
+  [['vaultwarden', 'bitwarden', 'passw'], 'vaultwarden'],
+  [['uptime kuma', 'uptime-kuma', 'kuma'], 'uptime-kuma'],
+  [['beszel'], 'beszel'],
+  [['dozzle'], 'dozzle'],
+  [['filebrowser'], 'filebrowser'],
+  [['router', 'ubiquiti', 'unifi'], 'router'],
+  [['server-dashboard', 'dashboard'], 'dashboard'],
+  [['info-webseite', 'infowebseite', 'website', 'info.moritzhammer'], 'info']
 ];
 function serviceIcon(svc) {
   var key = ((svc.id || '') + ' ' + (svc.name || '') + ' ' + (svc.category || '')).toLowerCase();
@@ -358,12 +365,13 @@ function serviceIcon(svc) {
     var rule = SERVICE_ICON_RULES[i];
     for (var k = 0; k < rule[0].length; k++) {
       if (key.indexOf(rule[0][k]) !== -1) {
-        return '<img class="svc-icon on-night" src="/icons/' + rule[1] + '-dark.' + rule[2] + '" alt="" width="28" height="28" loading="lazy" />' +
-               '<img class="svc-icon on-day" src="/icons/' + rule[1] + '-light.' + rule[2] + '" alt="" width="28" height="28" loading="lazy" />';
+        return '<img class="svc-icon on-night" src="/icons/' + rule[1] + '-dark.svg" alt="" width="28" height="28" loading="lazy" />' +
+               '<img class="svc-icon on-day" src="/icons/' + rule[1] + '-light.svg" alt="" width="28" height="28" loading="lazy" />';
       }
     }
   }
-  return '<span class="svc-icon-fallback" aria-hidden="true">' + esc((svc.name || '?').charAt(0).toUpperCase()) + '</span>';
+  // Ohne bekanntes Dienst-Icon: leerer Platzhalter, damit die Zeilen bündig bleiben.
+  return '<span class="svc-icon-slot" aria-hidden="true"></span>';
 }
 
 function emptyState(title, text) {
