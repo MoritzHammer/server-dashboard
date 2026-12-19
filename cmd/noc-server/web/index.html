@@ -1,635 +1,523 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="de" data-theme="day" data-theme-pref="system" data-view="standard">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MORITZ HAMMER · Live NOC Server Dashboard</title>
-  <meta name="description" content="Live Homelab Network Operations Center (NOC) für 192.168.178.90 — Docker Engine, Host-Telemetrie, Beszel, Uptime Kuma &amp; WUD." />
-  <link rel="icon" type="image/svg+xml" href="/favicon-dark.svg" id="app-favicon" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="theme-color" content="#F5F2EC" media="(prefers-color-scheme: light)" id="meta-theme-light" />
+  <meta name="theme-color" content="#101113" media="(prefers-color-scheme: dark)" id="meta-theme-dark" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Server" />
+  <title>Server: Übersicht</title>
+  <meta name="description" content="Live-Zustand des Homelab-Servers: Dienste, Auslastung, Container, Updates und Zertifikate." />
+  <link rel="icon" type="image/png" sizes="150x150" href="/favicon-light.png" media="(prefers-color-scheme: light)" />
+  <link rel="icon" type="image/png" sizes="150x150" href="/favicon-dark.png" media="(prefers-color-scheme: dark)" />
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
   <link rel="shortcut icon" href="/favicon.ico" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
   <link rel="preload" href="/fonts/big-shoulders-display-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="/fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="preload" href="/fonts/instrument-serif-italic-latin.woff2" as="font" type="font/woff2" crossorigin />
+  <script src="/js/boot.js"></script>
   <link rel="stylesheet" href="/css/style.css" />
 </head>
-<body class="is-night mode-desktop tab-noc">
-  <div class="noc-shell">
+<body>
+  <a class="skip-link" href="#main">Zum Inhalt springen</a>
 
-    <!-- ─── TOPBAR: CLEAN 2-ZONE NOC HEADER (KEIN VERZERRTES OVAL) ─── -->
-    <header class="noc-topbar">
-      <div class="topbar-row-primary">
-        <div class="topbar-brand">
-          <span class="mark" aria-hidden="true">
-            <img class="brand-icon brand-icon--dark" src="/favicon-dark.svg" alt="" width="28" height="28" />
-            <img class="brand-icon brand-icon--light" src="/favicon-light.svg" alt="" width="28" height="28" />
-          </span>
-          <div class="brand-copy">
-            <span class="brand-title">MORITZ HAMMER · NOC</span>
-            <span class="brand-sub" id="topbar-host-sub">192.168.178.90</span>
-          </div>
-        </div>
+  <header class="site-header">
+    <div class="wrap nav-inner">
+      <a class="logo" href="#/" aria-label="Server, Übersicht" title="Übersicht">
+        <span class="mark" aria-hidden="true">
+          <img class="on-night" src="/favicon-dark.png" alt="" width="26" height="26" />
+          <img class="on-day" src="/favicon-light.png" alt="" width="26" height="26" />
+        </span>
+        <span class="wordmark">Server</span>
+      </a>
 
-        <div class="global-verdict" id="global-verdict" role="status" aria-live="polite">
-          <span class="verdict-led" aria-hidden="true"></span>
-          <span id="global-verdict-text">VERBINDE MIT LIVE-TELEMETRIE…</span>
-        </div>
+      <nav class="nav-tabs" aria-label="Hauptnavigation">
+        <a href="#/" class="nav-tab" data-nav="uebersicht">Übersicht</a>
+        <a href="#/dienste" class="nav-tab" data-nav="dienste">Dienste</a>
+        <a href="#/updates" class="nav-tab" data-nav="updates">Updates<span class="nav-count" data-updates-count hidden></span></a>
+        <a href="#/verlauf" class="nav-tab" data-nav="verlauf">Verlauf</a>
+        <a href="#/monitoring" class="nav-tab" data-nav="monitoring">Monitoring</a>
+      </nav>
 
-        <div class="noc-clock-box">
-          <span id="noc-clock">--:--:--</span>
-          <span class="noc-clock-sub" id="noc-refresh-label">LIVE 5S</span>
-        </div>
+      <div class="nav-actions">
+        <a href="#/" class="status-pill" id="status-pill" data-level="sync" title="Gesamtzustand">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span class="status-pill-text" id="status-pill-text">Verbinde …</span>
+        </a>
+        <span class="hdr-clock meta-label" id="hdr-clock" aria-hidden="true">--:--:--</span>
+        <a href="#/einstellungen" class="btn btn--outline btn--sm hdr-settings" data-nav="einstellungen" aria-label="Einstellungen" title="Einstellungen">
+          <svg class="btn-ico" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+          <span class="btn-lbl">Einstellungen</span>
+        </a>
       </div>
+    </div>
+  </header>
 
-      <div class="topbar-row-controls">
-        <!-- 4 Live-Reiter -->
-        <nav class="pill-group" role="group" aria-label="Reiter wählen">
-          <button type="button" class="pill-btn" data-tab="noc" aria-pressed="true">NOC</button>
-          <button type="button" class="pill-btn" data-tab="kuma-beszel" aria-pressed="false">Beszel &amp; Kuma</button>
-          <button type="button" class="pill-btn" data-tab="wud" aria-pressed="false" id="tab-btn-wud">WUD</button>
-          <button type="button" class="pill-btn" data-tab="telemetry" aria-pressed="false">Live-Telemetrie</button>
-        </nav>
+  <div class="data-banner" id="data-banner" role="status" hidden>
+    <div class="wrap data-banner-inner">
+      <span id="data-banner-text">Keine Verbindung zum Server. Du siehst Beispielwerte.</span>
+      <button type="button" class="btn btn--outline btn--sm" data-action="retry" title="Erneut verbinden">Erneut versuchen</button>
+    </div>
+  </div>
 
-        <div class="topbar-right-tools">
-          <!-- Tablet / Desktop Umschalter -->
-          <div class="pill-group" role="group" aria-label="Layout-Modus">
-            <button type="button" class="pill-btn" data-layout="tablet" aria-pressed="false" title="8–10 Zoll Tablet-Kiosk (kompakt)">Tablet</button>
-            <button type="button" class="pill-btn" data-layout="desktop" aria-pressed="true" title="Desktop-Ansicht mit CMY-Header &amp; Schnellzugriff">Desktop</button>
+  <main id="main" class="main-shell" tabindex="-1">
+    <div id="view-root" class="wrap">
+
+      <!-- ═══ ÜBERSICHT ═══ -->
+      <section class="view" data-view="uebersicht" aria-labelledby="h-uebersicht">
+        <div class="page-head">
+          <div class="page-head-titles">
+            <p class="meta-label" id="ov-host">Docker-Host</p>
+            <h1 class="section-title" id="h-uebersicht">Übersicht</h1>
           </div>
-
-          <!-- Tag / Nacht Umschalter -->
-          <div class="pill-group" role="group" aria-label="Farbschema">
-            <button type="button" class="pill-btn" data-theme="day" aria-pressed="false">Tag</button>
-            <button type="button" class="pill-btn" data-theme="night" aria-pressed="true">Nacht</button>
+          <div class="page-head-meta">
+            <span class="conn-pill" id="conn-pill" data-state="sync"><span class="conn-dot" aria-hidden="true"></span><span id="conn-pill-text">Verbinde …</span></span>
           </div>
-
-          <!-- Live / Alarm-Test -->
-          <div class="pill-group sim-group" role="group" aria-label="Datenmodus">
-            <button type="button" class="pill-btn sim-live" data-sim="live" id="btn-mode-live" aria-pressed="true">Live</button>
-            <button type="button" class="pill-btn sim-warn" data-sim="warn" aria-pressed="false" title="Alarm-Test: Warnung">Warn</button>
-            <button type="button" class="pill-btn sim-crit" data-sim="crit" aria-pressed="false" title="Alarm-Test: Kritisch">Alarm</button>
-          </div>
-
-          <button type="button" class="icon-btn" id="btn-kiosk-fs" aria-pressed="false" title="Vollbild &amp; Screen Wake-Lock" aria-label="Vollbild">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
-            </svg>
-          </button>
-        </div>
-      </div>
-    </header>
-
-    <!-- ─── DESKTOP EDITORIAL HEADER MIT INTERAKTIVEN 3 CMY-KREISEN (WIE INFO.MORITZHAMMER.ORG) ─── -->
-    <section class="cmy-banner" id="cmy-banner" aria-label="Homelab Operations Header">
-      <div class="cmy-banner-copy">
-        <span class="banner-eyebrow" id="banner-sources">HOMELAB OPERATIONS CENTER · 192.168.178.90</span>
-        <h1 class="banner-title">SERVER STATUS <em>live im Blick.</em></h1>
-        <p class="banner-sub">
-          Executive Summary, Infrastruktur, Container &amp; Incidents lassen sich per Klick aufklappen. Ziehe den Magenta-Kreis rechts für Tag/Nacht.
-        </p>
-      </div>
-      <div class="cmy-stage" aria-hidden="true">
-        <span class="cmy-dot d-yellow"></span>
-        <span class="cmy-dot d-cyan"></span>
-        <span class="cmy-dot d-magenta"></span>
-        <div class="cmy-triad">
-          <span class="cmy-sphere sphere-yellow" id="sphere-yellow"></span>
-          <span class="cmy-sphere sphere-cyan" id="sphere-cyan"></span>
-          <span class="cmy-sphere sphere-magenta" id="sphere-magenta" title="Ziehen für Tag/Nacht-Wechsel"></span>
-        </div>
-      </div>
-    </section>
-
-    <!-- ═══════════════════════════════════════════════════════════════════════
-         REITER 1: NOC MONITOR (5 ZEILEN)
-         ═══════════════════════════════════════════════════════════════════════ -->
-    <main class="view-pane pane-noc" id="pane-noc" aria-label="NOC Statusmonitor">
-      <div class="noc-grid-view" id="noc-monitor-view">
-
-        <!-- ZEILE 1: EXECUTIVE SUMMARY -->
-        <section class="noc-row" aria-label="Zeile 1: Executive Summary">
-          <div class="row-header">
-            <div class="row-title-wrap">
-              <span class="row-idx">01</span>
-              <h2 class="row-title">Executive Summary</h2>
-            </div>
-            <span class="row-source" id="row1-source">Quellen: Live-Probe · Beszel · Docker Engine · Live TLS</span>
-          </div>
-
-          <div class="exec-grid" id="exec-grid">
-            <article class="stat-card is-expandable" data-card-id="exec-services-online" data-exec-id="services-online">
-              <div class="stat-top">
-                <span class="stat-label">Dienste online</span>
-                <div class="card-head-right">
-                  <span class="stat-src-chip">Live-Probe</span>
-                  <span class="chevron" aria-hidden="true">▾</span>
-                </div>
-              </div>
-              <div class="stat-value">6 / 6</div>
-              <div class="stat-sub">Initialisiere Live-Check…</div>
-              <div class="card-drawer" data-drawer-for="exec-services-online"></div>
-            </article>
-
-            <article class="stat-card is-expandable" data-card-id="exec-hosts-online" data-exec-id="hosts-online">
-              <div class="stat-top">
-                <span class="stat-label">Hosts online</span>
-                <div class="card-head-right">
-                  <span class="stat-src-chip">Host-Check</span>
-                  <span class="chevron" aria-hidden="true">▾</span>
-                </div>
-              </div>
-              <div class="stat-value">1 / 1</div>
-              <div class="stat-sub">192.168.178.90</div>
-              <div class="card-drawer" data-drawer-for="exec-hosts-online"></div>
-            </article>
-
-            <article class="stat-card is-expandable" data-card-id="exec-containers-healthy" data-exec-id="containers-healthy">
-              <div class="stat-top">
-                <span class="stat-label">Container healthy</span>
-                <div class="card-head-right">
-                  <span class="stat-src-chip">Docker</span>
-                  <span class="chevron" aria-hidden="true">▾</span>
-                </div>
-              </div>
-              <div class="stat-value">– / –</div>
-              <div class="stat-sub">Lese Docker Socket…</div>
-              <div class="card-drawer" data-drawer-for="exec-containers-healthy"></div>
-            </article>
-
-            <article class="stat-card is-expandable" data-card-id="exec-ssl-status" data-exec-id="ssl-status">
-              <div class="stat-top">
-                <span class="stat-label">SSL-Zertifikate</span>
-                <div class="card-head-right">
-                  <span class="stat-src-chip">Live TLS</span>
-                  <span class="chevron" aria-hidden="true">▾</span>
-                </div>
-              </div>
-              <div class="stat-value">OK</div>
-              <div class="stat-sub">Prüfe info.moritzhammer.org…</div>
-              <div class="card-drawer" data-drawer-for="exec-ssl-status"></div>
-            </article>
-          </div>
-        </section>
-
-        <!-- ZEILE 2: KRITISCHE DIENSTE (REINE BINÄRE STATUSMATRIX · NICHT ANKLICKBAR · VORGERENDERT) -->
-        <section class="noc-row" aria-label="Zeile 2: Kritische Dienste">
-          <div class="row-header">
-            <div class="row-title-wrap">
-              <span class="row-idx">02</span>
-              <h2 class="row-title">Kritische Dienste</h2>
-            </div>
-            <span class="row-source">Binär: Grün = Online · Rot = Offline</span>
-          </div>
-
-          <div class="services-matrix" id="services-matrix">
-            <article class="svc-tile">
-              <div class="svc-head"><h3 class="svc-name">Vaultwarden</h3><span class="svc-badge"><span class="svc-led"></span>ONLINE</span></div>
-              <div class="svc-foot"><span>Passwort-Manager</span><span class="svc-latency">prüfe…</span></div>
-            </article>
-            <article class="svc-tile">
-              <div class="svc-head"><h3 class="svc-name">Immich</h3><span class="svc-badge"><span class="svc-led"></span>ONLINE</span></div>
-              <div class="svc-foot"><span>Fotoverwaltung</span><span class="svc-latency">prüfe…</span></div>
-            </article>
-            <article class="svc-tile">
-              <div class="svc-head"><h3 class="svc-name">Paperless-ngx</h3><span class="svc-badge"><span class="svc-led"></span>ONLINE</span></div>
-              <div class="svc-foot"><span>Dokumente</span><span class="svc-latency">prüfe…</span></div>
-            </article>
-            <article class="svc-tile">
-              <div class="svc-head"><h3 class="svc-name">Nginx Proxy Manager</h3><span class="svc-badge"><span class="svc-led"></span>ONLINE</span></div>
-              <div class="svc-foot"><span>Reverse Proxy &amp; SSL</span><span class="svc-latency">prüfe…</span></div>
-            </article>
-            <article class="svc-tile">
-              <div class="svc-head"><h3 class="svc-name">Uptime Kuma</h3><span class="svc-badge"><span class="svc-led"></span>ONLINE</span></div>
-              <div class="svc-foot"><span>Monitoring</span><span class="svc-latency">prüfe…</span></div>
-            </article>
-            <article class="svc-tile">
-              <div class="svc-head"><h3 class="svc-name">Website</h3><span class="svc-badge"><span class="svc-led"></span>ONLINE</span></div>
-              <div class="svc-foot"><span>info.moritzhammer.org</span><span class="svc-latency">prüfe…</span></div>
-            </article>
-          </div>
-        </section>
-
-        <!-- ZEILE 3: INFRASTRUKTURZUSTAND -->
-        <section class="noc-row" aria-label="Zeile 3: Infrastrukturzustand">
-          <div class="row-header">
-            <div class="row-title-wrap">
-              <span class="row-idx">03</span>
-              <h2 class="row-title">Infrastrukturzustand</h2>
-            </div>
-            <span class="row-source" id="row3-source">Host /proc · Live Telemetrie</span>
-          </div>
-
-          <div class="infra-grid">
-            <article class="gauge-card is-expandable" data-card-id="gauge-cpu" data-gauge-id="cpu">
-              <div class="gauge-top">
-                <span class="gauge-label">CPU-Last</span>
-                <div class="card-head-right">
-                  <span class="gauge-detail">Lade…</span>
-                  <span class="chevron" aria-hidden="true">▾</span>
-                </div>
-              </div>
-              <div class="gauge-mid">
-                <span class="gauge-num">– %</span>
-                <span class="gauge-state-tag">NOMINAL</span>
-              </div>
-              <div class="gauge-track"><div class="gauge-fill"></div></div>
-              <div class="gauge-thresh">Grün &lt; 70 % · Gelb 70–85 % · Rot &gt; 85 %</div>
-              <div class="card-drawer" data-drawer-for="gauge-cpu"></div>
-            </article>
-
-            <article class="gauge-card is-expandable" data-card-id="gauge-ram" data-gauge-id="ram">
-              <div class="gauge-top">
-                <span class="gauge-label">Arbeitsspeicher</span>
-                <div class="card-head-right">
-                  <span class="gauge-detail">Lade…</span>
-                  <span class="chevron" aria-hidden="true">▾</span>
-                </div>
-              </div>
-              <div class="gauge-mid">
-                <span class="gauge-num">– %</span>
-                <span class="gauge-state-tag">NOMINAL</span>
-              </div>
-              <div class="gauge-track"><div class="gauge-fill"></div></div>
-              <div class="gauge-thresh">Grün &lt; 75 % · Gelb 75–90 % · Rot &gt; 90 %</div>
-              <div class="card-drawer" data-drawer-for="gauge-ram"></div>
-            </article>
-
-            <article class="gauge-card is-expandable" data-card-id="gauge-disk" data-gauge-id="disk">
-              <div class="gauge-top">
-                <span class="gauge-label">Datenträger</span>
-                <div class="card-head-right">
-                  <span class="gauge-detail">Lade…</span>
-                  <span class="chevron" aria-hidden="true">▾</span>
-                </div>
-              </div>
-              <div class="gauge-mid">
-                <span class="gauge-num">– %</span>
-                <span class="gauge-state-tag">NOMINAL</span>
-              </div>
-              <div class="gauge-track"><div class="gauge-fill"></div></div>
-              <div class="gauge-thresh">Grün &lt; 80 % · Gelb 80–90 % · Rot &gt; 90 %</div>
-              <div class="card-drawer" data-drawer-for="gauge-disk"></div>
-            </article>
-
-            <article class="gauge-card is-expandable" data-card-id="gauge-net" data-gauge-id="net">
-              <div class="gauge-top">
-                <span class="gauge-label">Netzwerk</span>
-                <div class="card-head-right">
-                  <span class="gauge-detail" id="net-iface-label">NIC host</span>
-                  <span class="chevron" aria-hidden="true">▾</span>
-                </div>
-              </div>
-              <div class="net-rates">
-                <div class="net-rate-item">
-                  <span class="net-dir">↓ Inbound</span>
-                  <span class="net-val net-val--in" id="net-in-val">0.0 Kbit/s</span>
-                </div>
-                <div class="net-rate-item">
-                  <span class="net-dir">↑ Outbound</span>
-                  <span class="net-val net-val--out" id="net-out-val">0.0 Kbit/s</span>
-                </div>
-              </div>
-              <svg class="net-spark" viewBox="0 0 240 26" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                <polyline id="spark-in" points="0,22 240,22" stroke="#08B4C4" stroke-width="2" fill="none"/>
-                <polyline id="spark-out" points="0,24 240,24" stroke="#E2366E" stroke-width="1.8" fill="none"/>
-              </svg>
-              <div class="card-drawer" data-drawer-for="gauge-net"></div>
-            </article>
-          </div>
-        </section>
-
-        <!-- ZEILE 4: CONTAINER-GESUNDHEIT & WUD UPDATES -->
-        <section class="noc-row" aria-label="Zeile 4: Container-Gesundheit und WUD Updates">
-          <div class="row-header">
-            <div class="row-title-wrap">
-              <span class="row-idx">04</span>
-              <h2 class="row-title">Container &amp; WUD Updates</h2>
-            </div>
-            <span class="row-source" id="row4-source">Quellen: Docker Engine Socket &amp; What's Up Docker (WUD)</span>
-          </div>
-
-          <div class="container-row-grid">
-            <article class="cnt-stat is-expandable" data-card-id="cnt-healthy" id="cnt-healthy">
-              <div class="cnt-main">
-                <div class="cnt-meta">
-                  <span class="cnt-label">Healthy <span class="chevron">▾</span></span>
-                  <span class="cnt-sub" id="cnt-healthy-sub">Docker Engine</span>
-                </div>
-                <span class="cnt-num">–</span>
-              </div>
-              <div class="card-drawer" data-drawer-for="cnt-healthy"></div>
-            </article>
-
-            <article class="cnt-stat is-expandable" data-card-id="cnt-unhealthy" id="cnt-unhealthy">
-              <div class="cnt-main">
-                <div class="cnt-meta">
-                  <span class="cnt-label">Unhealthy <span class="chevron">▾</span></span>
-                  <span class="cnt-sub">Zielwert: 0</span>
-                </div>
-                <span class="cnt-num">0</span>
-              </div>
-              <div class="card-drawer" data-drawer-for="cnt-unhealthy"></div>
-            </article>
-
-            <article class="cnt-stat is-expandable" data-card-id="cnt-restarts" id="cnt-restarts">
-              <div class="cnt-main">
-                <div class="cnt-meta">
-                  <span class="cnt-label">Restarts <span class="chevron">▾</span></span>
-                  <span class="cnt-sub">Docker gesamt</span>
-                </div>
-                <span class="cnt-num">0</span>
-              </div>
-              <div class="card-drawer" data-drawer-for="cnt-restarts"></div>
-            </article>
-
-            <article class="cnt-stat is-expandable" data-card-id="cnt-wud" id="cnt-wud">
-              <div class="cnt-main">
-                <div class="cnt-meta">
-                  <span class="cnt-label">WUD Updates <span class="chevron">▾</span></span>
-                  <span class="cnt-sub" id="cnt-wud-sub">Image-Check</span>
-                </div>
-                <span class="cnt-num" id="cnt-wud-num">0</span>
-              </div>
-              <div class="card-drawer" data-drawer-for="cnt-wud"></div>
-            </article>
-
-            <div class="restarts-box">
-              <div class="restarts-head">
-                <span>Top Restarts / Updates</span>
-                <span id="restarts-src">Docker &amp; WUD</span>
-              </div>
-              <ul class="restart-list" id="restart-list">
-                <li class="restart-empty"><span>Alle Container stabil</span><span>0 Restarts</span></li>
-              </ul>
-            </div>
-          </div>
-        </section>
-
-        <!-- ZEILE 5: WARNUNGEN & INCIDENTS (MAX 5 · AUSKLAPPBAR) -->
-        <section class="noc-row" aria-label="Zeile 5: Warnungen und Incidents">
-          <div class="row-header">
-            <div class="row-title-wrap">
-              <span class="row-idx">05</span>
-              <h2 class="row-title">Warnungen &amp; Incidents</h2>
-            </div>
-            <span class="row-source">Max. 5 Ereignisse · Klick auf eine Meldung für Details</span>
-          </div>
-
-          <ul class="incidents-list" id="incidents-list">
-            <li class="incident-card level-info">
-              <div class="inc-row-main">
-                <div class="inc-left">
-                  <span class="inc-badge">INFO</span>
-                  <div class="inc-text">
-                    <span class="inc-title">Lade Live-Ereignisse vom Docker-Host…</span>
-                    <span class="inc-meta">192.168.178.90 · Initialer Sync</span>
-                  </div>
-                </div>
-                <span class="inc-time">SYNC</span>
-              </div>
-            </li>
-          </ul>
-        </section>
-      </div>
-
-      <!-- SCHNELLZUGRIFF-LEISTE (NUR IM DESKTOP-MODUS UNTERHALB DES NOC) -->
-      <section class="quick-section" id="quick-links-section" aria-label="Schnellzugriff auf deine Homelab-Dienste">
-        <div class="section-bar">
-          <div class="row-title-wrap">
-            <span class="row-idx">SCHNELLZUGRIFF</span>
-            <h2 class="row-title">Deine Homelab-Dienste (192.168.178.90)</h2>
-          </div>
-          <span class="row-source">Nur deine tatsächlich aktiven Stacks</span>
         </div>
 
-        <div class="quick-grid">
-          <a class="quick-card" href="http://192.168.178.90:8081" target="_blank" rel="noopener">
-            <div class="quick-top"><span class="quick-name">Vaultwarden</span><span class="quick-port">:8081 ↗</span></div>
-            <span class="quick-tag">Passwort-Manager</span>
-          </a>
-          <a class="quick-card" href="http://192.168.178.90:2283" target="_blank" rel="noopener">
-            <div class="quick-top"><span class="quick-name">Immich</span><span class="quick-port">:2283 ↗</span></div>
-            <span class="quick-tag">Fotoverwaltung</span>
-          </a>
-          <a class="quick-card" href="http://192.168.178.90:8000" target="_blank" rel="noopener">
-            <div class="quick-top"><span class="quick-name">Paperless-ngx</span><span class="quick-port">:8000 ↗</span></div>
-            <span class="quick-tag">Dokumente</span>
-          </a>
-          <a class="quick-card" href="http://192.168.178.90:81" target="_blank" rel="noopener">
-            <div class="quick-top"><span class="quick-name">Nginx Proxy Manager</span><span class="quick-port">:81 ↗</span></div>
-            <span class="quick-tag">Reverse Proxy &amp; SSL</span>
-          </a>
-          <a class="quick-card" href="http://192.168.178.90:3001/status/overview" target="_blank" rel="noopener">
-            <div class="quick-top"><span class="quick-name">Uptime Kuma</span><span class="quick-port">:3001 ↗</span></div>
-            <span class="quick-tag">Status &amp; Monitoring</span>
-          </a>
-          <a class="quick-card" href="http://192.168.178.90:8099" target="_blank" rel="noopener">
-            <div class="quick-top"><span class="quick-name">Beszel</span><span class="quick-port">:8099 ↗</span></div>
-            <span class="quick-tag">Host-Metriken</span>
-          </a>
-          <a class="quick-card" href="http://192.168.178.90:8888" target="_blank" rel="noopener">
-            <div class="quick-top"><span class="quick-name">Dozzle</span><span class="quick-port">:8888 ↗</span></div>
-            <span class="quick-tag">Container-Logs</span>
-          </a>
-          <a class="quick-card" href="http://192.168.178.90:8082" target="_blank" rel="noopener">
-            <div class="quick-top"><span class="quick-name">Filebrowser</span><span class="quick-port">:8082 ↗</span></div>
-            <span class="quick-tag">Web-Dateimanager</span>
-          </a>
-          <a class="quick-card" href="http://192.168.178.90:8080" target="_blank" rel="noopener">
-            <div class="quick-top"><span class="quick-name">Website</span><span class="quick-port">:8080 ↗</span></div>
-            <span class="quick-tag">info.moritzhammer.org</span>
-          </a>
+        <div class="verdict" id="verdict" data-level="sync" role="status" aria-live="polite">
+          <p class="verdict-text" id="verdict-text">Lade Live-Daten vom Server …</p>
+          <p class="hint" id="verdict-sources">Quellen werden ermittelt.</p>
+        </div>
+
+        <div class="ov-layout">
+          <section class="ov-section ov-kpis" aria-labelledby="h-kennzahlen">
+            <div class="shelf-header">
+              <h2 class="shelf-title" id="h-kennzahlen">Kennzahlen</h2>
+            </div>
+            <div class="kpi-grid" id="kpi-grid">
+              <article class="kpi-card" data-exec-id="services-online" data-status="ok">
+                <p class="meta-label">Dienste online</p>
+                <p class="kpi-value">– / –</p>
+                <p class="kpi-sub">Prüfe Dienste …</p>
+                <details class="fold" data-fold-id="exec-services-online">
+                  <summary class="fold-sum">Details</summary>
+                  <ul class="fold-body detail-list"></ul>
+                </details>
+              </article>
+              <article class="kpi-card" data-exec-id="hosts-online" data-status="ok">
+                <p class="meta-label">Hosts online</p>
+                <p class="kpi-value">– / –</p>
+                <p class="kpi-sub">Prüfe Hosts …</p>
+                <details class="fold" data-fold-id="exec-hosts-online">
+                  <summary class="fold-sum">Details</summary>
+                  <ul class="fold-body detail-list"></ul>
+                </details>
+              </article>
+              <article class="kpi-card" data-exec-id="containers-healthy" data-status="ok">
+                <p class="meta-label">Container gesund</p>
+                <p class="kpi-value">– / –</p>
+                <p class="kpi-sub">Lese Docker …</p>
+                <details class="fold" data-fold-id="exec-containers-healthy">
+                  <summary class="fold-sum">Details</summary>
+                  <ul class="fold-body detail-list"></ul>
+                </details>
+              </article>
+              <article class="kpi-card" data-exec-id="ssl-status" data-status="ok">
+                <p class="meta-label">Zertifikate</p>
+                <p class="kpi-value">–</p>
+                <p class="kpi-sub">Prüfe Zertifikate …</p>
+                <details class="fold" data-fold-id="exec-ssl-status">
+                  <summary class="fold-sum">Details</summary>
+                  <ul class="fold-body detail-list"></ul>
+                </details>
+              </article>
+            </div>
+          </section>
+
+          <section class="ov-section ov-services" aria-labelledby="h-ov-dienste">
+            <div class="shelf-header">
+              <h2 class="shelf-title" id="h-ov-dienste">Dienste</h2>
+              <a class="text-link" href="#/dienste">Alle Dienste</a>
+            </div>
+            <ul class="svc-grid" id="services-matrix">
+              <li class="svc-tile is-skeleton"><span class="meta-label">Lade …</span></li>
+            </ul>
+          </section>
+
+          <section class="ov-section ov-host" aria-labelledby="h-host">
+            <div class="shelf-header">
+              <h2 class="shelf-title" id="h-host">Host</h2>
+              <a class="text-link" href="#/verlauf">Verlauf ansehen</a>
+            </div>
+            <div class="gauge-grid">
+              <article class="gauge-card" data-gauge-id="cpu" data-status="ok">
+                <div class="gauge-head"><p class="panel-title">CPU</p><span class="state-tag">Normal</span></div>
+                <p class="gauge-num">– %</p>
+                <div class="bar-track" aria-hidden="true"><div class="bar-fill"></div></div>
+                <p class="meta-label gauge-detail">Lade …</p>
+                <details class="fold" data-fold-id="gauge-cpu">
+                  <summary class="fold-sum">Details</summary>
+                  <ul class="fold-body detail-list"></ul>
+                </details>
+              </article>
+              <article class="gauge-card" data-gauge-id="ram" data-status="ok">
+                <div class="gauge-head"><p class="panel-title">Arbeitsspeicher</p><span class="state-tag">Normal</span></div>
+                <p class="gauge-num">– %</p>
+                <div class="bar-track" aria-hidden="true"><div class="bar-fill"></div></div>
+                <p class="meta-label gauge-detail">Lade …</p>
+                <details class="fold" data-fold-id="gauge-ram">
+                  <summary class="fold-sum">Details</summary>
+                  <ul class="fold-body detail-list"></ul>
+                </details>
+              </article>
+              <article class="gauge-card" data-gauge-id="disk" data-status="ok">
+                <div class="gauge-head"><p class="panel-title">Datenträger</p><span class="state-tag">Normal</span></div>
+                <p class="gauge-num">– %</p>
+                <div class="bar-track" aria-hidden="true"><div class="bar-fill"></div></div>
+                <p class="meta-label gauge-detail">Lade …</p>
+                <details class="fold" data-fold-id="gauge-disk">
+                  <summary class="fold-sum">Details</summary>
+                  <ul class="fold-body detail-list"></ul>
+                </details>
+              </article>
+              <article class="gauge-card" data-gauge-id="net" data-status="ok">
+                <div class="gauge-head"><p class="panel-title">Netzwerk</p><span class="meta-label" id="net-iface-label">Schnittstelle</span></div>
+                <div class="net-rates">
+                  <p><span class="meta-label">Empfangen</span><span class="net-val" id="net-in-val">–</span></p>
+                  <p><span class="meta-label">Gesendet</span><span class="net-val" id="net-out-val">–</span></p>
+                </div>
+                <svg class="net-spark" viewBox="0 0 240 28" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+                  <polyline id="spark-in" class="chart-line" points="0,24 240,24" />
+                  <polyline id="spark-out" class="chart-line chart-line--red" points="0,26 240,26" />
+                </svg>
+                <details class="fold" data-fold-id="gauge-net">
+                  <summary class="fold-sum">Details</summary>
+                  <ul class="fold-body detail-list" id="net-details"></ul>
+                </details>
+              </article>
+            </div>
+          </section>
+
+          <section class="ov-section ov-containers" aria-labelledby="h-container">
+            <div class="shelf-header">
+              <h2 class="shelf-title" id="h-container">Container</h2>
+              <a class="text-link" href="#/verlauf?sec=container">Alle Container</a>
+            </div>
+            <div class="mini-kpis">
+              <a class="mini-kpi" id="cnt-healthy" href="#/verlauf?sec=container" data-status="ok"><span class="meta-label">Gesund</span><span class="mini-kpi-num">–</span><span class="kpi-sub" id="cnt-healthy-sub">Docker</span></a>
+              <a class="mini-kpi" id="cnt-unhealthy" href="#/verlauf?sec=container&amp;filter=unhealthy" data-status="ok"><span class="meta-label">Nicht gesund</span><span class="mini-kpi-num">–</span><span class="kpi-sub">Zielwert 0</span></a>
+              <a class="mini-kpi" id="cnt-restarts" href="#/verlauf?sec=container&amp;filter=restarts" data-status="ok"><span class="meta-label">Neustarts</span><span class="mini-kpi-num">–</span><span class="kpi-sub">Alle Container</span></a>
+              <a class="mini-kpi" id="cnt-wud" href="#/updates" data-status="ok"><span class="meta-label">Updates</span><span class="mini-kpi-num">–</span><span class="kpi-sub" id="cnt-wud-sub">Image-Prüfung</span></a>
+            </div>
+            <p class="list-title meta-label">Auffällig</p>
+            <ul class="row-list" id="restart-list">
+              <li class="row-item"><span class="row-main">Alle Container stabil.</span></li>
+            </ul>
+          </section>
+
+          <section class="ov-section ov-incidents" aria-labelledby="h-meldungen">
+            <div class="shelf-header">
+              <h2 class="shelf-title" id="h-meldungen">Meldungen</h2>
+              <span class="meta-label">Höchstens 5</span>
+            </div>
+            <ul class="inc-list" id="incidents-list">
+              <li class="inc-item"><div class="inc-row"><span class="badge badge--info">Info</span><span class="inc-title">Lade Ereignisse vom Server …</span></div></li>
+            </ul>
+          </section>
         </div>
       </section>
-    </main>
 
-    <!-- ═══════════════════════════════════════════════════════════════════════
-         REITER 2: EXTRA REITER FÜR BESZEL & UPTIME KUMA (LIVE-FENSTER + PROXY)
-         ═══════════════════════════════════════════════════════════════════════ -->
-    <section class="view-pane pane-kuma-beszel" id="pane-kuma-beszel" aria-label="Beszel und Uptime Kuma Live-Fenster">
-      <div class="embeds-section">
-        <div class="section-bar">
-          <div class="row-title-wrap">
-            <span class="row-idx">LIVE-FENSTER</span>
-            <h2 class="row-title">Beszel &amp; Uptime Kuma</h2>
+      <!-- ═══ DIENSTE ═══ -->
+      <section class="view" data-view="dienste" aria-labelledby="h-dienste" hidden>
+        <div class="page-head">
+          <div class="page-head-titles">
+            <p class="meta-label" id="svc-count">Dienste</p>
+            <h1 class="section-title" id="h-dienste">Dienste</h1>
           </div>
-          <div class="embed-controls">
-            <div class="pill-group" role="group" aria-label="Fenster-Aufteilung">
-              <button type="button" class="pill-btn" data-embed-layout="split" aria-pressed="true">Nebeneinander</button>
-              <button type="button" class="pill-btn" data-embed-layout="beszel" aria-pressed="false">Nur Beszel</button>
-              <button type="button" class="pill-btn" data-embed-layout="kuma" aria-pressed="false">Nur Uptime Kuma</button>
+        </div>
+        <p class="hint page-hint">Alle Dienste auf dem Docker-Host. Ein Tipp öffnet den Dienst in einem neuen Tab.</p>
+        <ul class="link-list" id="service-links"></ul>
+      </section>
+
+      <!-- ═══ UPDATES ═══ -->
+      <section class="view" data-view="updates" aria-labelledby="h-updates" hidden>
+        <div class="page-head">
+          <div class="page-head-titles">
+            <p class="meta-label" id="wud-status-summary">Verbinde mit What's Up Docker …</p>
+            <h1 class="section-title" id="h-updates">Updates</h1>
+          </div>
+          <div class="page-head-meta">
+            <a href="#" target="_blank" rel="noopener" class="btn btn--outline btn--sm" id="open-wud" title="What's Up Docker in neuem Tab öffnen" hidden>What's Up Docker <span aria-hidden="true">↗</span></a>
+          </div>
+        </div>
+        <ul class="upd-list" id="wud-updates-grid"></ul>
+      </section>
+
+      <!-- ═══ VERLAUF ═══ -->
+      <section class="view" data-view="verlauf" aria-labelledby="h-verlauf" hidden>
+        <div class="page-head">
+          <div class="page-head-titles">
+            <p class="meta-label" id="tele-host-meta">Letzte 2 Minuten</p>
+            <h1 class="section-title" id="h-verlauf">Verlauf</h1>
+          </div>
+        </div>
+
+        <section class="page-section" id="sec-auslastung" aria-labelledby="h-auslastung">
+          <div class="shelf-header">
+            <h2 class="shelf-title" id="h-auslastung">Auslastung</h2>
+            <span class="meta-label">Alle 2 Sekunden gemessen</span>
+          </div>
+          <div class="charts-grid">
+            <article class="panel chart-card">
+              <div class="chart-head">
+                <p class="panel-title">CPU</p>
+                <p class="chart-big-val" id="chart-cpu-val">– %</p>
+              </div>
+              <svg class="live-chart" viewBox="0 0 360 110" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+                <line x1="0" y1="37" x2="360" y2="37" class="chart-gridline" />
+                <line x1="0" y1="73" x2="360" y2="73" class="chart-gridline" />
+                <polygon id="chart-cpu-area" class="chart-area" points="0,110 360,110" />
+                <polyline id="chart-cpu-line" class="chart-line" points="0,108 360,108" />
+              </svg>
+              <div class="chart-foot meta-label"><span>0 %</span><span>Warnung ab 70 %</span><span>100 %</span></div>
+            </article>
+            <article class="panel chart-card">
+              <div class="chart-head">
+                <p class="panel-title">Arbeitsspeicher</p>
+                <p class="chart-big-val" id="chart-ram-val">– %</p>
+              </div>
+              <svg class="live-chart" viewBox="0 0 360 110" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+                <line x1="0" y1="37" x2="360" y2="37" class="chart-gridline" />
+                <line x1="0" y1="73" x2="360" y2="73" class="chart-gridline" />
+                <polygon id="chart-ram-area" class="chart-area" points="0,110 360,110" />
+                <polyline id="chart-ram-line" class="chart-line" points="0,108 360,108" />
+              </svg>
+              <div class="chart-foot meta-label"><span>0 %</span><span>Warnung ab 75 %</span><span>100 %</span></div>
+            </article>
+            <article class="panel chart-card">
+              <div class="chart-head">
+                <p class="panel-title">Netzwerk</p>
+                <p class="chart-big-val chart-big-val--sm" id="chart-net-val">–</p>
+              </div>
+              <svg class="live-chart" viewBox="0 0 360 110" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+                <line x1="0" y1="37" x2="360" y2="37" class="chart-gridline" />
+                <line x1="0" y1="73" x2="360" y2="73" class="chart-gridline" />
+                <polyline id="chart-net-in" class="chart-line" points="0,108 360,108" />
+                <polyline id="chart-net-out" class="chart-line chart-line--red" points="0,108 360,108" />
+              </svg>
+              <div class="chart-foot meta-label">
+                <span class="legend"><span class="legend-key" aria-hidden="true"></span>Empfangen</span>
+                <span class="legend"><span class="legend-key legend-key--red" aria-hidden="true"></span>Gesendet</span>
+                <span id="chart-net-peak">Spitze –</span>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <section class="page-section" id="sec-container" aria-labelledby="h-v-container">
+          <div class="shelf-header">
+            <h2 class="shelf-title" id="h-v-container">Container</h2>
+            <div class="seg-group" role="group" aria-label="Container filtern">
+              <button type="button" data-cfilter="all" aria-pressed="true">Alle</button>
+              <button type="button" data-cfilter="unhealthy" aria-pressed="false">Nicht gesund</button>
+              <button type="button" data-cfilter="restarts" aria-pressed="false">Mit Neustarts</button>
             </div>
-            <div class="pill-group" role="group" aria-label="Einbettungs-Modus">
-              <button type="button" class="pill-btn" data-embed-mode="proxy" aria-pressed="true" title="Integrierter Same-Origin-Proxy (umgeht X-Frame-Options automatisch)">Proxy</button>
-              <button type="button" class="pill-btn" data-embed-mode="direct" aria-pressed="false" title="Direkte LAN-URL im Iframe laden">Direkt</button>
+          </div>
+          <ul class="row-list ce-list" id="container-explorer-grid"></ul>
+        </section>
+
+        <section class="page-section" id="sec-zertifikate" aria-labelledby="h-zertifikate">
+          <div class="shelf-header">
+            <h2 class="shelf-title" id="h-zertifikate">Zertifikate</h2>
+            <span class="meta-label">TLS-Prüfung auf Port 443</span>
+          </div>
+          <ul class="row-list" id="ssl-inspector-grid"></ul>
+        </section>
+      </section>
+
+      <!-- ═══ MONITORING ═══ -->
+      <section class="view" data-view="monitoring" aria-labelledby="h-monitoring" hidden>
+        <a class="detail-back only-mobile" href="#/mehr"><span aria-hidden="true">←</span> Mehr</a>
+        <div class="page-head">
+          <div class="page-head-titles">
+            <p class="meta-label">Beszel und Uptime Kuma</p>
+            <h1 class="section-title" id="h-monitoring">Monitoring</h1>
+          </div>
+          <div class="page-head-meta">
+            <div class="seg-group" role="group" aria-label="Fenster zeigen">
+              <button type="button" data-embed-layout="split" aria-pressed="true">Beide</button>
+              <button type="button" data-embed-layout="beszel" aria-pressed="false">Beszel</button>
+              <button type="button" data-embed-layout="kuma" aria-pressed="false">Uptime Kuma</button>
             </div>
           </div>
         </div>
 
-        <div class="beszel-hosts-bar" id="beszel-hosts-bar" hidden></div>
-        <div class="kuma-monitors-bar" id="kuma-monitors-bar" hidden></div>
+        <ul class="chip-row" id="beszel-hosts-bar" aria-label="Hosts laut Beszel" hidden></ul>
+        <ul class="chip-row" id="kuma-monitors-bar" aria-label="Monitore laut Uptime Kuma" hidden></ul>
 
-        <div class="embed-grid layout-split" id="embed-grid">
+        <div class="embed-grid" id="embed-grid" data-layout="split">
           <article class="embed-window" id="win-beszel">
-            <div class="embed-win-head">
-              <div class="embed-win-title">
-                <span class="win-dot" id="dot-beszel"></span>
-                <strong>Beszel</strong>
-                <span class="win-url" id="url-label-beszel">http://192.168.178.90:8099</span>
+            <div class="embed-head">
+              <div class="embed-title">
+                <span class="status-dot" id="dot-beszel" data-up="unknown" aria-hidden="true"></span>
+                <p class="panel-title">Beszel</p>
+                <span class="meta-label embed-url" id="url-label-beszel">http://192.168.178.90:8099</span>
               </div>
-              <div class="embed-win-actions">
-                <button type="button" class="win-btn" id="reload-beszel" title="Beszel neu laden">↻</button>
-                <a href="http://192.168.178.90:8099" target="_blank" rel="noopener" class="win-btn" id="open-beszel">↗ Tab</a>
+              <div class="embed-actions">
+                <button type="button" class="btn btn--outline btn--sm" id="reload-beszel" title="Beszel neu laden">Neu laden</button>
+                <a href="http://192.168.178.90:8099" target="_blank" rel="noopener" class="btn btn--outline btn--sm" id="open-beszel" title="Beszel in neuem Tab öffnen">Öffnen <span aria-hidden="true">↗</span></a>
               </div>
             </div>
             <div class="embed-frame-wrap">
-              <iframe id="iframe-beszel" src="about:blank" title="Beszel Live-Monitoring"></iframe>
+              <iframe id="iframe-beszel" src="about:blank" title="Beszel" loading="lazy"></iframe>
             </div>
-            <div class="embed-hint" id="hint-beszel">
-              Same-Origin-Proxy aktiv (<code>/beszel</code> → <code>http://192.168.178.90:8099</code>) — entfernt <code>X-Frame-Options</code> automatisch.
-            </div>
+            <p class="hint embed-hint" id="hint-beszel"></p>
           </article>
 
           <article class="embed-window" id="win-kuma">
-            <div class="embed-win-head">
-              <div class="embed-win-title">
-                <span class="win-dot" id="dot-kuma"></span>
-                <strong>Uptime Kuma</strong>
-                <span class="win-url" id="url-label-kuma">http://192.168.178.90:3001/status/overview</span>
+            <div class="embed-head">
+              <div class="embed-title">
+                <span class="status-dot" id="dot-kuma" data-up="unknown" aria-hidden="true"></span>
+                <p class="panel-title">Uptime Kuma</p>
+                <span class="meta-label embed-url" id="url-label-kuma">http://192.168.178.90:3001/status/overview</span>
               </div>
-              <div class="embed-win-actions">
-                <button type="button" class="win-btn" id="reload-kuma" title="Uptime Kuma neu laden">↻</button>
-                <a href="http://192.168.178.90:3001/status/overview" target="_blank" rel="noopener" class="win-btn" id="open-kuma">↗ Tab</a>
+              <div class="embed-actions">
+                <button type="button" class="btn btn--outline btn--sm" id="reload-kuma" title="Uptime Kuma neu laden">Neu laden</button>
+                <a href="http://192.168.178.90:3001/status/overview" target="_blank" rel="noopener" class="btn btn--outline btn--sm" id="open-kuma" title="Uptime Kuma in neuem Tab öffnen">Öffnen <span aria-hidden="true">↗</span></a>
               </div>
             </div>
             <div class="embed-frame-wrap">
-              <iframe id="iframe-kuma" src="about:blank" title="Uptime Kuma Live-Status"></iframe>
+              <iframe id="iframe-kuma" src="about:blank" title="Uptime Kuma" loading="lazy"></iframe>
             </div>
-            <div class="embed-hint" id="hint-kuma">
-              Same-Origin-Proxy aktiv (<code>/status/overview</code> → <code>:3001</code>) — Statusseite ohne Login &amp; ohne <code>X-Frame-Options</code>-Blockade.
-            </div>
+            <p class="hint embed-hint" id="hint-kuma"></p>
           </article>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <!-- ═══════════════════════════════════════════════════════════════════════
-         REITER 3: WUD (WHAT'S UP DOCKER) LIVE UPDATE TRACKER
-         ═══════════════════════════════════════════════════════════════════════ -->
-    <section class="view-pane pane-wud" id="pane-wud" aria-label="WUD Container Updates">
-      <div class="wud-section">
-        <div class="section-bar">
-          <div class="row-title-wrap">
-            <span class="row-idx">WUD UPDATES</span>
-            <h2 class="row-title">What's Up Docker · Verfügbare Image-Updates</h2>
-          </div>
-          <div class="embed-controls">
-            <span class="row-source" id="wud-status-summary">Verbinde mit WUD (/api/containers)…</span>
-            <a href="#" target="_blank" rel="noopener" class="win-btn" id="open-wud" hidden>WUD UI öffnen ↗</a>
+      <!-- ═══ MEHR (HANDY) ═══ -->
+      <section class="view" data-view="mehr" aria-labelledby="h-mehr" hidden>
+        <div class="page-head">
+          <div class="page-head-titles">
+            <h1 class="section-title" id="h-mehr">Mehr</h1>
           </div>
         </div>
-        <div class="wud-grid" id="wud-updates-grid"></div>
-      </div>
-    </section>
-
-    <!-- ═══════════════════════════════════════════════════════════════════════
-         REITER 4: LIVE-TELEMETRIE (LIVE CHARTS · CONTAINER EXPLORER · SSL)
-         ═══════════════════════════════════════════════════════════════════════ -->
-    <section class="view-pane pane-telemetry" id="pane-telemetry" aria-label="Live-Telemetrie und Container Explorer">
-      <div class="tele-section">
-        <div class="section-bar">
-          <div class="row-title-wrap">
-            <span class="row-idx">ECHTZEIT-VERLAUF</span>
-            <h2 class="row-title">Live Host-Metriken (Rollendes 2-Minuten-Fenster)</h2>
+        <div class="more-page">
+          <div class="more-group">
+            <a class="more-row" href="#/monitoring">
+              <span class="more-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></span>
+              <span class="more-name">Monitoring</span>
+              <span class="more-count" id="more-monitoring-state"></span>
+            </a>
+            <a class="more-row" href="#/einstellungen">
+              <span class="more-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg></span>
+              <span class="more-name">Einstellungen</span>
+              <span class="more-count" data-pref-summary></span>
+            </a>
           </div>
-          <span class="row-source" id="tele-host-meta">Sampling alle 2 Sekunden direkt aus /host/proc</span>
-        </div>
-
-        <div class="charts-grid">
-          <article class="chart-card">
-            <div class="chart-head">
-              <div>
-                <span class="stat-label">CPU-Auslastung</span>
-                <div class="chart-big-val" id="chart-cpu-val">– %</div>
+          <div class="more-group">
+            <p class="more-group-title meta-label">Darstellung</p>
+            <div class="more-mode">
+              <span class="more-name">Modus</span>
+              <div class="mode-switch more-mode-switch" role="group" aria-label="Modus">
+                <button type="button" data-theme-btn="system" aria-pressed="true" title="Folgt dem Gerät">System</button>
+                <button type="button" data-theme-btn="day" aria-pressed="false" title="Immer hell">Tag</button>
+                <button type="button" data-theme-btn="night" aria-pressed="false" title="Immer dunkel">Nacht</button>
               </div>
-              <span class="stat-src-chip">Cyan · Live</span>
-            </div>
-            <svg class="live-chart-svg" viewBox="0 0 360 110" preserveAspectRatio="none" aria-hidden="true">
-              <line x1="0" y1="33" x2="360" y2="33" class="chart-grid-line" />
-              <line x1="0" y1="66" x2="360" y2="66" class="chart-grid-line" />
-              <polygon id="chart-cpu-area" points="0,110 360,110" class="chart-area-cyan" />
-              <polyline id="chart-cpu-line" points="0,108 360,108" class="chart-line-cyan" />
-            </svg>
-            <div class="chart-foot"><span>0 %</span><span>Warnung 70 % · Kritisch 85 %</span><span>100 %</span></div>
-          </article>
-
-          <article class="chart-card">
-            <div class="chart-head">
-              <div>
-                <span class="stat-label">Arbeitsspeicher (RAM)</span>
-                <div class="chart-big-val" id="chart-ram-val">– %</div>
-              </div>
-              <span class="stat-src-chip">Magenta · Live</span>
-            </div>
-            <svg class="live-chart-svg" viewBox="0 0 360 110" preserveAspectRatio="none" aria-hidden="true">
-              <line x1="0" y1="28" x2="360" y2="28" class="chart-grid-line" />
-              <line x1="0" y1="66" x2="360" y2="66" class="chart-grid-line" />
-              <polygon id="chart-ram-area" points="0,110 360,110" class="chart-area-magenta" />
-              <polyline id="chart-ram-line" points="0,108 360,108" class="chart-line-magenta" />
-            </svg>
-            <div class="chart-foot"><span>0 %</span><span>Warnung 75 % · Kritisch 90 %</span><span>100 %</span></div>
-          </article>
-
-          <article class="chart-card">
-            <div class="chart-head">
-              <div>
-                <span class="stat-label">Netzwerk Durchsatz</span>
-                <div class="chart-big-val" id="chart-net-val">↓ 0 · ↑ 0</div>
-              </div>
-              <span class="stat-src-chip">RX Cyan · TX Gelb</span>
-            </div>
-            <svg class="live-chart-svg" viewBox="0 0 360 110" preserveAspectRatio="none" aria-hidden="true">
-              <line x1="0" y1="36" x2="360" y2="36" class="chart-grid-line" />
-              <line x1="0" y1="72" x2="360" y2="72" class="chart-grid-line" />
-              <polyline id="chart-net-in" points="0,108 360,108" class="chart-line-cyan" />
-              <polyline id="chart-net-out" points="0,108 360,108" class="chart-line-yellow" />
-            </svg>
-            <div class="chart-foot"><span id="chart-net-totals">RX 0 GB · TX 0 GB</span><span id="chart-net-peak">Peak: 0 Kbit/s</span></div>
-          </article>
-        </div>
-      </div>
-
-      <div class="tele-section">
-        <div class="section-bar">
-          <div class="row-title-wrap">
-            <span class="row-idx">DOCKER EXPLORER</span>
-            <h2 class="row-title">Alle Live-Container</h2>
-          </div>
-          <div class="embed-controls">
-            <div class="pill-group" role="group" aria-label="Container filtern">
-              <button type="button" class="pill-btn" data-cfilter="all" aria-pressed="true">Alle</button>
-              <button type="button" class="pill-btn" data-cfilter="unhealthy" aria-pressed="false">Unhealthy</button>
-              <button type="button" class="pill-btn" data-cfilter="restarts" aria-pressed="false">Mit Restarts</button>
             </div>
           </div>
-        </div>
-        <div class="container-explorer-grid" id="container-explorer-grid"></div>
-      </div>
-
-      <div class="tele-section">
-        <div class="section-bar">
-          <div class="row-title-wrap">
-            <span class="row-idx">LIVE TLS / SSL</span>
-            <h2 class="row-title">Überwachte Zertifikate</h2>
+          <div class="more-group">
+            <p class="more-group-title meta-label">Werkzeuge</p>
+            <ul class="more-links" id="more-tool-links"></ul>
           </div>
-          <span class="row-source">Direkter TLS-Handshake auf Port 443</span>
         </div>
-        <div class="ssl-grid" id="ssl-inspector-grid"></div>
-      </div>
-    </section>
+      </section>
 
-  </div>
+      <!-- ═══ EINSTELLUNGEN ═══ -->
+      <section class="view" data-view="einstellungen" aria-labelledby="h-einstellungen" hidden>
+        <a class="detail-back only-mobile" href="#/mehr"><span aria-hidden="true">←</span> Mehr</a>
+        <div class="page-head">
+          <div class="page-head-titles">
+            <h1 class="section-title" id="h-einstellungen">Einstellungen</h1>
+          </div>
+        </div>
+        <!-- Vier kurze Blöcke auf einer Seite statt Liste mit Unterseiten: dafür ist die App zu klein (DESIGN.md 13.1). -->
+        <div class="settings-stack">
+          <section class="panel settings-panel" id="sec-darstellung" aria-labelledby="h-set-modus">
+            <h2 class="panel-title" id="h-set-modus">Modus</h2>
+            <p class="hint">System folgt der Einstellung deines Geräts. Gilt sofort.</p>
+            <div class="mode-switch" role="group" aria-label="Modus">
+              <button type="button" data-theme-btn="system" aria-pressed="true" title="Folgt dem Gerät">System</button>
+              <button type="button" data-theme-btn="day" aria-pressed="false" title="Immer hell">Tag</button>
+              <button type="button" data-theme-btn="night" aria-pressed="false" title="Immer dunkel">Nacht</button>
+            </div>
+          </section>
+
+          <section class="panel settings-panel" id="sec-ansicht" aria-labelledby="h-set-ansicht">
+            <h2 class="panel-title" id="h-set-ansicht">Ansicht</h2>
+            <p class="hint">Kiosk packt die Übersicht dicht für ein Wand-Tablet und hält den Bildschirm wach.</p>
+            <div class="seg-group" role="group" aria-label="Ansicht">
+              <button type="button" data-view-btn="standard" aria-pressed="true">Standard</button>
+              <button type="button" data-view-btn="kiosk" aria-pressed="false">Kiosk</button>
+            </div>
+            <div class="settings-sub">
+              <button type="button" class="btn btn--outline btn--sm" data-action="fullscreen" aria-pressed="false" title="Vollbild ein- oder ausschalten">
+                <svg class="btn-ico" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+                <span class="btn-lbl" data-fullscreen-label>Vollbild starten</span>
+              </button>
+            </div>
+          </section>
+
+          <section class="panel settings-panel" id="sec-einbettung" aria-labelledby="h-set-einbettung">
+            <h2 class="panel-title" id="h-set-einbettung">Einbettung unter Monitoring</h2>
+            <p class="hint">Proxy lädt Beszel und Uptime Kuma über diesen Server, damit der Browser die Fenster nicht blockiert.</p>
+            <div class="seg-group" role="group" aria-label="Einbettung">
+              <button type="button" data-embed-mode="proxy" aria-pressed="true">Proxy</button>
+              <button type="button" data-embed-mode="direct" aria-pressed="false">Direkt</button>
+            </div>
+          </section>
+
+          <section class="panel settings-panel" id="sec-daten" aria-labelledby="h-set-daten">
+            <h2 class="panel-title" id="h-set-daten">Daten</h2>
+            <p class="hint">Testdaten zeigen, wie Warnungen aussehen. Live holt alle 5 Sekunden neue Werte.</p>
+            <div class="seg-group" role="group" aria-label="Datenquelle">
+              <button type="button" data-sim="live" aria-pressed="true">Live</button>
+              <button type="button" data-sim="warn" aria-pressed="false">Test: Warnung</button>
+              <button type="button" data-sim="crit" aria-pressed="false">Test: Störung</button>
+            </div>
+          </section>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <span class="meta-label" id="footer-host">Docker-Host</span>
+      <a class="meta-label text-link" href="https://github.com/MoritzHammer/server-dashboard" target="_blank" rel="noopener" title="Quellcode auf GitHub">Quellcode <span aria-hidden="true">↗</span></a>
+    </div>
+  </footer>
+
+  <nav class="mobile-bottom-nav" id="mobile-bottom-nav" aria-label="Hauptnavigation">
+    <a class="mbn-item" href="#/" data-nav="uebersicht">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+      <span>Übersicht</span>
+    </a>
+    <a class="mbn-item" href="#/dienste" data-nav="dienste">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
+      <span>Dienste</span>
+    </a>
+    <a class="mbn-item" href="#/updates" data-nav="updates">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      <span>Updates</span>
+      <span class="mbn-dot" data-updates-dot hidden></span>
+    </a>
+    <a class="mbn-item" href="#/verlauf" data-nav="verlauf">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+      <span>Verlauf</span>
+    </a>
+    <a class="mbn-item" href="#/mehr" data-nav="mehr">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
+      <span>Mehr</span>
+    </a>
+  </nav>
+
+  <div class="toast-stack" id="toast-stack" role="status" aria-live="polite"></div>
+
   <script src="/js/main.js" defer></script>
 </body>
 </html>
